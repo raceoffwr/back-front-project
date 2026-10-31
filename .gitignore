@@ -1,0 +1,25 @@
+# Environment variables
+.env
+.env.local
+*.env
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Go binaries and test files
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+bin/
+main
+
+# IDE and Editor folders
+.idea/
+.vscode/
+*.swp

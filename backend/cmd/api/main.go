@@ -13,6 +13,8 @@ import (
 
 	"github.com/joho/godotenv"
 	"github.com/raceoffwr/back-front-project/backend/internal/database"
+	"github.com/raceoffwr/back-front-project/backend/internal/handlers"
+	"github.com/raceoffwr/back-front-project/backend/internal/repository"
 )
 
 type Response struct {
@@ -34,6 +36,9 @@ func main() {
 	defer pool.Close()
 	log.Println("Успешно подключились к PostgreSQL!")
 
+	businessRepo := repository.NewBusinessRepository(pool)
+	businessHandler := handlers.NewBusinessHandler(businessRepo)
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +55,8 @@ func main() {
 			Message: "Crona Backend is running and Data Base is connected",
 		})
 	})
+
+	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
 
 	port := os.Getenv("APP_PORT")
 	if port == "" {
