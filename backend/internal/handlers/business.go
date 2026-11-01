@@ -34,7 +34,19 @@ func (h *BusinessHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(business)
+}
+
+func (h *BusinessHandler) GetAll(w http.ResponseWriter, r *http.Request) {
+	businesses, err := h.repo.GetAll(r.Context())
+	if err != nil {
+		http.Error(w, "Ошибка получения данных из базы", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(businesses)
 }

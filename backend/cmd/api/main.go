@@ -58,6 +58,8 @@ func main() {
 
 	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
 
+	mux.HandleFunc("GET /api/businesses", businessHandler.GetAll)
+
 	port := os.Getenv("APP_PORT")
 	if port == "" {
 		port = "8080"
