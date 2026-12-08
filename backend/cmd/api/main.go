@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/raceoffwr/back-front-project/backend/internal/database"
 	"github.com/raceoffwr/back-front-project/backend/internal/handlers"
@@ -36,30 +37,6 @@ func main() {
 	defer pool.Close()
 	log.Println("Успешно подключились к PostgreSQL!")
 
-	businessRepo := repository.NewBusinessRepository(pool)
-	businessHandler := handlers.NewBusinessHandler(businessRepo)
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		if err := pool.Ping(r.Context()); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(Response{Status: "error", Message: "База данных недоступна"})
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(Response{
-			Status:  "ok",
-			Message: "Crona Backend is running and Data Base is connected",
-		})
-	})
-
-	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
-
-	mux.HandleFunc("GET /api/businesses", businessHandler.GetAll)
-
 	port := os.Getenv("APP_PORT")
 	if port == "" {
 		port = "8080"
@@ -67,7 +44,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:         ":" + port,
-		Handler:      mux,
+		Handler:      newRouter(pool),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,
@@ -95,4 +72,35 @@ func main() {
 
 	log.Println("Сервер успешно остановлен")
 	_ = fmt.Sprintf
+}
+
+func newRouter(pool *pgxpool.Pool) *http.ServeMux {
+	businessRepo := repository.NewBusinessRepository(pool)
+	businessHandler := handlers.NewBusinessHandler(businessRepo)
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		if err := pool.Ping(r.Context()); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Response{Status: "error", Message: "База данных недоступна"})
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(Response{
+			Status:  "ok",
+			Message: "Crona Backend is running and Data Base is connected",
+		})
+	})
+
+	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
+
+	mux.HandleFunc("GET /api/businesses", businessHandler.GetAll)
+
+	salesHandler := handlers.NewSalesHandler(repository.NewSalesRepository(pool))
+	mux.HandleFunc("POST /api/businesses/{id}/receipts", salesHandler.RecordReceipt)
+	mux.HandleFunc("GET /api/businesses/{id}/analytics/daily", salesHandler.DailySales)
+	return mux
 }
