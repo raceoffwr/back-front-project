@@ -1,0 +1,133 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/raceoffwr/back-front-project/backend/internal/models"
+)
+
+func request(router http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	router.ServeHTTP(w, r)
+	return w
+}
+
+func TestSalesValidation(t *testing.T) {
+	router := newRouter(nil)
+	const base = "/api/businesses/00000000-0000-0000-0000-000000000001"
+	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/api/businesses/invalid/analytics/daily?date=2026-12-09", ""},
+		{"GET", base + "/analytics/daily", ""},
+		{"GET", base + "/analytics/daily?date=2026-02-30", ""},
+		{"POST", base + "/receipts", `{"external_id":"a","sold_at":"2026-12-09T12:00:00Z","amount_kopecks":0}`},
+		{"POST", base + "/receipts", `{"external_id":"a","amount_kopecks":50}`},
+		{"POST", base + "/receipts", `{"external_id":" ","sold_at":"2026-12-09T12:00:00Z","amount_kopecks":50}`},
+		{"POST", base + "/receipts", `{"external_id":"a","sold_at":"2026-12-09T12:00:00Z","amount_kopecks":50} {}`},
+	} {
+		if w := request(router, tc.method, tc.path, tc.body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s %s %s: got %d, want 400", tc.method, tc.path, tc.body, w.Code)
+		}
+	}
+}
+
+func TestDailySalesWithPostgres(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("set TEST_DATABASE_URL to run against a migrated test database")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	router := newRouter(pool)
+	company := func() string {
+		t.Helper()
+		w := request(router, "POST", "/api/businesses", `{"name":"Crona integration test"}`)
+		var b models.Business
+		if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &b) != nil || b.ID == "" {
+			t.Fatalf("create business: %d %s", w.Code, w.Body)
+		}
+		t.Cleanup(func() {
+			if _, err := pool.Exec(context.Background(), "DELETE FROM businesses WHERE id = $1", b.ID); err != nil {
+				t.Error(err)
+			}
+		})
+		return "/api/businesses/" + b.ID
+	}
+
+	cafe, other := company(), company()
+	const daily = "/analytics/daily?date=2026-12-09"
+	check := func(method, path, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		w := request(router, method, path, body)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d %s, want %d", method, path, w.Code, w.Body, status)
+		}
+		return w
+	}
+	checkReport := func(count, revenue, peakCount int64, hour int) {
+		t.Helper()
+		w := check("GET", cafe+daily, "", 200)
+		var report models.DailySales
+		if err := json.Unmarshal(w.Body.Bytes(), &report); err != nil {
+			t.Fatal(err)
+		}
+		gotHour := -1
+		if report.PeakHour != nil {
+			gotHour = *report.PeakHour
+		}
+		if report.Date != "2026-12-09" || report.Timezone != "Europe/Moscow" ||
+			report.ReceiptCount != count || report.RevenueKopecks != revenue ||
+			report.PeakHourReceipts != peakCount || gotHour != hour {
+			t.Errorf("unexpected daily sales: %s", w.Body)
+		}
+	}
+	receipt := func(id, at string, amount int) string {
+		return fmt.Sprintf(`{"external_id":%q,"sold_at":%q,"amount_kopecks":%d}`, id, at, amount)
+	}
+
+	checkReport(0, 0, 0, -1)
+	first := receipt("pos-1", "2026-12-08T21:00:00Z", 12000)
+	codes := make(chan int, 8)
+	for i := 0; i < cap(codes); i++ {
+		go func() { codes <- request(router, "POST", cafe+"/receipts", first).Code }()
+	}
+	created := 0
+	for i := 0; i < cap(codes); i++ {
+		switch code := <-codes; code {
+		case 201:
+			created++
+		case 200:
+		default:
+			t.Errorf("concurrent retry returned %d", code)
+		}
+	}
+	if created != 1 {
+		t.Fatalf("created %d copies, want 1", created)
+	}
+
+	check("POST", cafe+"/receipts", receipt("pos-1", "2026-12-09T00:00:00+03:00", 12000), 200)
+	check("POST", cafe+"/receipts", receipt("pos-1", "2026-12-09T00:00:00+03:00", 999), 409)
+	check("POST", other+"/receipts", first, 201)
+	check("POST", cafe+"/receipts", receipt("prev", "2026-12-08T20:59:59Z", 999), 201)
+	check("POST", cafe+"/receipts", receipt("next", "2026-12-09T21:00:00Z", 999), 201)
+	check("POST", cafe+"/receipts", receipt("pos-2", "2026-12-09T14:10:00+03:00", 15000), 201)
+	checkReport(2, 27000, 1, 0)
+	check("POST", cafe+"/receipts", receipt("pos-3", "2026-12-09T14:50:00+03:00", 11000), 201)
+	checkReport(3, 38000, 2, 14)
+
+	const missing = "/api/businesses/00000000-0000-0000-0000-000000000000"
+	check("GET", missing+daily, "", 404)
+	check("POST", missing+"/receipts", first, 404)
+}
