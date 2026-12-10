@@ -24,11 +24,15 @@ func NewSalesRepository(db *pgxpool.Pool) *SalesRepository {
 
 // RecordReceipt returns true only for the request that inserted the receipt.
 func (s *SalesRepository) RecordReceipt(ctx context.Context, businessID string, receipt models.Receipt) (bool, error) {
+	items := receipt.Items
+	if items == nil {
+		items = []models.ReceiptItem{}
+	}
 	result, err := s.db.Exec(ctx, `
-		INSERT INTO receipts (business_id, external_id, sold_at, amount_kopecks)
-		VALUES ($1, $2, $3, $4)
+		INSERT INTO receipts (business_id, external_id, sold_at, amount_kopecks, items)
+		VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (business_id, external_id) DO NOTHING`,
-		businessID, receipt.ExternalID, receipt.SoldAt, receipt.AmountKopecks)
+		businessID, receipt.ExternalID, receipt.SoldAt, receipt.AmountKopecks, items)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
@@ -43,9 +47,9 @@ func (s *SalesRepository) RecordReceipt(ctx context.Context, businessID string, 
 	// A separate statement sees the committed winner of a concurrent insert.
 	var identical bool
 	err = s.db.QueryRow(ctx, `
-		SELECT sold_at = $3 AND amount_kopecks = $4
+		SELECT sold_at = $3 AND amount_kopecks = $4 AND items = $5::jsonb
 		FROM receipts WHERE business_id = $1 AND external_id = $2`,
-		businessID, receipt.ExternalID, receipt.SoldAt, receipt.AmountKopecks).Scan(&identical)
+		businessID, receipt.ExternalID, receipt.SoldAt, receipt.AmountKopecks, items).Scan(&identical)
 	if err != nil {
 		return false, err
 	}

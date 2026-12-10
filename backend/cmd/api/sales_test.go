@@ -39,7 +39,8 @@ func TestSalesValidation(t *testing.T) {
 	}
 }
 
-func TestDailySalesWithPostgres(t *testing.T) {
+func salesFixture(t *testing.T) (http.Handler, string, string) {
+	t.Helper()
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("set TEST_DATABASE_URL to run against a migrated test database")
@@ -66,7 +67,11 @@ func TestDailySalesWithPostgres(t *testing.T) {
 		return "/api/businesses/" + b.ID
 	}
 
-	cafe, other := company(), company()
+	return router, company(), company()
+}
+
+func TestDailySalesWithPostgres(t *testing.T) {
+	router, cafe, other := salesFixture(t)
 	const daily = "/analytics/daily?date=2026-12-09"
 	check := func(method, path, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()

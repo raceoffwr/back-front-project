@@ -102,5 +102,6 @@ func newRouter(pool *pgxpool.Pool) *http.ServeMux {
 	salesHandler := handlers.NewSalesHandler(repository.NewSalesRepository(pool))
 	mux.HandleFunc("POST /api/businesses/{id}/receipts", salesHandler.RecordReceipt)
 	mux.HandleFunc("GET /api/businesses/{id}/analytics/daily", salesHandler.DailySales)
+	mux.HandleFunc("GET /api/businesses/{id}/analytics/menu", salesHandler.MenuPopularity)
 	return mux
 }
