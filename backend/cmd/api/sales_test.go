@@ -76,7 +76,7 @@ func TestDailySalesWithPostgres(t *testing.T) {
 		}
 		return w
 	}
-	checkReport := func(count, revenue, peakCount int64, hour int) {
+	checkReport := func(count, revenue, peakCount int64, hour int, sales ...models.HourlySales) {
 		t.Helper()
 		w := check("GET", cafe+daily, "", 200)
 		var report models.DailySales
@@ -91,6 +91,21 @@ func TestDailySalesWithPostgres(t *testing.T) {
 			report.ReceiptCount != count || report.RevenueKopecks != revenue ||
 			report.PeakHourReceipts != peakCount || gotHour != hour {
 			t.Errorf("unexpected daily sales: %s", w.Body)
+		}
+		var expected [24]models.HourlySales
+		for h := range expected {
+			expected[h].Hour = h
+		}
+		for _, bucket := range sales {
+			expected[bucket.Hour] = bucket
+		}
+		if len(report.Hourly) != len(expected) {
+			t.Fatalf("got %d hourly entries, want 24", len(report.Hourly))
+		}
+		for h, want := range expected {
+			if got := report.Hourly[h]; got != want {
+				t.Errorf("hourly[%d]: got %+v, want %+v", h, got, want)
+			}
 		}
 	}
 	receipt := func(id, at string, amount int) string {
@@ -123,9 +138,13 @@ func TestDailySalesWithPostgres(t *testing.T) {
 	check("POST", cafe+"/receipts", receipt("prev", "2026-12-08T20:59:59Z", 999), 201)
 	check("POST", cafe+"/receipts", receipt("next", "2026-12-09T21:00:00Z", 999), 201)
 	check("POST", cafe+"/receipts", receipt("pos-2", "2026-12-09T14:10:00+03:00", 15000), 201)
-	checkReport(2, 27000, 1, 0)
+	midnight := models.HourlySales{Hour: 0, ReceiptCount: 1, RevenueKopecks: 12000}
+	checkReport(2, 27000, 1, 0, midnight, models.HourlySales{Hour: 14, ReceiptCount: 1, RevenueKopecks: 15000})
 	check("POST", cafe+"/receipts", receipt("pos-3", "2026-12-09T14:50:00+03:00", 11000), 201)
-	checkReport(3, 38000, 2, 14)
+	check("POST", cafe+"/receipts", receipt("last", "2026-12-09T20:59:59Z", 500), 201)
+	checkReport(4, 38500, 2, 14, midnight,
+		models.HourlySales{Hour: 14, ReceiptCount: 2, RevenueKopecks: 26000},
+		models.HourlySales{Hour: 23, ReceiptCount: 1, RevenueKopecks: 500})
 
 	const missing = "/api/businesses/00000000-0000-0000-0000-000000000000"
 	check("GET", missing+daily, "", 404)
