@@ -8,11 +8,18 @@ type Receipt struct {
 	AmountKopecks int32     `json:"amount_kopecks"`
 }
 
+type HourlySales struct {
+	Hour           int   `json:"hour"`
+	ReceiptCount   int64 `json:"receipt_count"`
+	RevenueKopecks int64 `json:"revenue_kopecks"`
+}
+
 type DailySales struct {
-	Date             string `json:"date"`
-	Timezone         string `json:"timezone"`
-	ReceiptCount     int64  `json:"receipt_count"`
-	RevenueKopecks   int64  `json:"revenue_kopecks"`
-	PeakHour         *int   `json:"peak_hour"`
-	PeakHourReceipts int64  `json:"peak_hour_receipts"`
+	Date             string        `json:"date"`
+	Timezone         string        `json:"timezone"`
+	ReceiptCount     int64         `json:"receipt_count"`
+	RevenueKopecks   int64         `json:"revenue_kopecks"`
+	PeakHour         *int          `json:"peak_hour"`
+	PeakHourReceipts int64         `json:"peak_hour_receipts"`
+	Hourly           []HourlySales `json:"hourly"`
 }
