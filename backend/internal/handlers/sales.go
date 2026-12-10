@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,7 +37,7 @@ func (h *SalesHandler) RecordReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var receipt models.Receipt
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&receipt); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "Ожидается один JSON-объект чека с корректными полями", http.StatusBadRequest)
@@ -49,6 +50,10 @@ func (h *SalesHandler) RecordReceipt(w http.ResponseWriter, r *http.Request) {
 	receipt.SoldAt = receipt.SoldAt.UTC().Truncate(time.Microsecond)
 	if receipt.SoldAt.IsZero() || receipt.SoldAt.Year() < 1 || receipt.SoldAt.Year() > 9999 || receipt.AmountKopecks <= 0 {
 		http.Error(w, "Укажите sold_at в RFC 3339 и положительную сумму в копейках", http.StatusBadRequest)
+		return
+	}
+	if err := prepareReceiptItems(receipt.Items); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	created, err := h.repo.RecordReceipt(r.Context(), r.PathValue("id"), receipt)
@@ -67,12 +72,62 @@ func (h *SalesHandler) DailySales(w http.ResponseWriter, r *http.Request) {
 	if !validBusinessID(w, r) {
 		return
 	}
-	date := r.URL.Query().Get("date")
-	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1 {
-		http.Error(w, "Укажите существующую дату в формате YYYY-MM-DD", http.StatusBadRequest)
+	date, ok := reportDate(w, r)
+	if !ok {
 		return
 	}
 	report, err := h.repo.DailySales(r.Context(), r.PathValue("id"), date)
+	if err != nil {
+		writeSalesError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(report)
+}
+
+func prepareReceiptItems(items []models.ReceiptItem) error {
+	if len(items) > 100 {
+		return errors.New("В чеке допускается до 100 разных позиций")
+	}
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item.ProductID) == "" || len(item.ProductID) > 128 || strings.ContainsRune(item.ProductID, 0) {
+			return errors.New("У каждой позиции должен быть product_id длиной до 128 байт")
+		}
+		if strings.TrimSpace(item.Name) == "" || len(item.Name) > 256 || strings.ContainsRune(item.Name, 0) {
+			return errors.New("У каждой позиции должно быть название длиной до 256 байт")
+		}
+		if item.Quantity <= 0 {
+			return errors.New("Количество порций должно быть положительным целым числом")
+		}
+		if seen[item.ProductID] {
+			return errors.New("Объедините позиции с одинаковым product_id в одну строку чека")
+		}
+		seen[item.ProductID] = true
+	}
+	// The same receipt can be retried with its lines in a different order.
+	slices.SortFunc(items, func(a, b models.ReceiptItem) int { return strings.Compare(a.ProductID, b.ProductID) })
+	return nil
+}
+
+func reportDate(w http.ResponseWriter, r *http.Request) (string, bool) {
+	date := r.URL.Query().Get("date")
+	if day, err := time.Parse(time.DateOnly, date); err != nil || day.Year() < 1 {
+		http.Error(w, "Укажите существующую дату в формате YYYY-MM-DD", http.StatusBadRequest)
+		return "", false
+	}
+	return date, true
+}
+
+func (h *SalesHandler) MenuPopularity(w http.ResponseWriter, r *http.Request) {
+	if !validBusinessID(w, r) {
+		return
+	}
+	date, ok := reportDate(w, r)
+	if !ok {
+		return
+	}
+	report, err := h.repo.MenuPopularity(r.Context(), r.PathValue("id"), date)
 	if err != nil {
 		writeSalesError(w, err)
 		return
