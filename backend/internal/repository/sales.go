@@ -56,7 +56,10 @@ func (s *SalesRepository) RecordReceipt(ctx context.Context, businessID string, 
 }
 
 func (s *SalesRepository) DailySales(ctx context.Context, businessID, date string) (models.DailySales, error) {
-	report := models.DailySales{Date: date, Timezone: "Europe/Moscow"}
+	report := models.DailySales{Date: date, Timezone: "Europe/Moscow", Hourly: make([]models.HourlySales, 24)}
+	for hour := range report.Hourly {
+		report.Hourly[hour].Hour = hour
+	}
 	rows, err := s.db.Query(ctx, `
 		SELECT EXTRACT(HOUR FROM r.sold_at AT TIME ZONE $3)::int AS hour,
 		       COUNT(r.sold_at), COALESCE(SUM(r.amount_kopecks), 0)
@@ -79,6 +82,11 @@ func (s *SalesRepository) DailySales(ctx context.Context, businessID, date strin
 		if err := rows.Scan(&hour, &count, &revenue); err != nil {
 			return report, err
 		}
+		if hour == nil {
+			continue // The business exists but has no receipts on this date.
+		}
+		report.Hourly[*hour].ReceiptCount = count
+		report.Hourly[*hour].RevenueKopecks = revenue
 		report.ReceiptCount += count
 		report.RevenueKopecks += revenue
 		if count > report.PeakHourReceipts {
