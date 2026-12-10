@@ -3,9 +3,10 @@ package models
 import "time"
 
 type Receipt struct {
-	ExternalID    string    `json:"external_id"`
-	SoldAt        time.Time `json:"sold_at"`
-	AmountKopecks int32     `json:"amount_kopecks"`
+	ExternalID    string        `json:"external_id"`
+	SoldAt        time.Time     `json:"sold_at"`
+	AmountKopecks int32         `json:"amount_kopecks"`
+	Items         []ReceiptItem `json:"items,omitempty"`
 }
 
 type DailySales struct {
