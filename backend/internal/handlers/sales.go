@@ -140,7 +140,7 @@ func writeSalesError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrBusinessNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
-	case errors.Is(err, repository.ErrReceiptConflict):
+	case errors.Is(err, repository.ErrReceiptConflict), errors.Is(err, repository.ErrShiftConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		http.Error(w, "Ошибка работы с базой данных", http.StatusInternalServerError)
