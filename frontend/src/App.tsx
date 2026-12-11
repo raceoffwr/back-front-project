@@ -2,15 +2,30 @@ import { useCallback, useEffect, useState } from 'react'
 import { createBusiness, getBusinesses, type Business } from './api/businesses'
 import BusinessCard from './components/BusinessCard'
 import BusinessForm from './components/BusinessForm'
+import CompanyDashboard from './components/CompanyDashboard'
+import { messageFromError } from './api/response'
+
+function reportIdFromHash() {
+  const match = /^#businesses\/([a-zA-Z0-9-]+)$/.exec(window.location.hash)
+  return match?.[1] ?? null
+}
 
 const latestBusinessIdKey = 'crona:last-created-business-id'
 
-function messageFromError(error: unknown): string {
-  if (error instanceof TypeError) return 'Не удалось связаться с сервером. Проверьте адрес бэкенда и туннель.'
-  return error instanceof Error ? error.message : 'Произошла неизвестная ошибка.'
-}
-
 export default function App() {
+  const [reportId, setReportId] = useState(reportIdFromHash)
+  useEffect(() => {
+    const navigate = () => setReportId(reportIdFromHash())
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [])
+
+  useEffect(() => {
+    if (!reportId && window.location.hash === '#businesses') {
+      document.getElementById('list-title')?.focus()
+    }
+  }, [reportId])
+
   const [businesses, setBusinesses] = useState<Business[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -63,15 +78,17 @@ export default function App() {
           <img src="/crona-logo.png" alt="" />
         </a>
         <span className="header-caption">ПЛАТФОРМА БИЗНЕС-АНАЛИТИКИ</span>
-        <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>
+        {!reportId && <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>}
       </header>
 
-      <main id="top">
+      {reportId ? (
+        <CompanyDashboard key={reportId} businessId={reportId} name={businesses.find(b => b.id === reportId)?.name} />
+      ) : <main id="top">
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
-            <div className="hero-kicker"><span className="status-dot" /> CRONA · ПЕРВЫЙ МОДУЛЬ</div>
+            <div className="hero-kicker"><span className="status-dot" /> РЕЕСТР КОМПАНИЙ</div>
             <h1 id="hero-title">Бизнес-данные.<br /><em>Единая картина.</em></h1>
-            <p>CRONA разрабатывается для объединения данных из бизнес-систем и анализа процессов. Первый шаг — реестр компаний: добавьте компанию и найдите её в списке.</p>
+            <p>CRONA разрабатывается для объединения данных из бизнес-систем и анализа процессов. Выберите компанию, чтобы посмотреть продажи и спланировать работу кассиров.</p>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="hero-logo"><img src="/crona-logo.png" alt="" /></div>
@@ -86,7 +103,7 @@ export default function App() {
           <div className="list-heading">
             <div>
               <span className="eyebrow">КАТАЛОГ</span>
-              <h2 id="list-title">Компании <span className="count">{businesses.length}</span></h2>
+              <h2 id="list-title" tabIndex={-1}>Компании <span className="count">{businesses.length}</span></h2>
             </div>
             <button className="refresh-button" type="button" onClick={() => void loadBusinesses()} disabled={isLoading}>
               <span aria-hidden="true">↻</span> {isLoading ? 'Загрузка…' : 'Обновить список'}
@@ -105,9 +122,9 @@ export default function App() {
             </div>
           )}
         </section>
-      </main>
+      </main>}
 
-      <footer className="site-footer"><span>Crona</span><span>Первый модуль — реестр компаний</span></footer>
+      <footer className="site-footer"><span>Crona</span><span>Реестр и аналитика компаний</span></footer>
     </div>
   )
 }
