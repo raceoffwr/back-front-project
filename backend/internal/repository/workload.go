@@ -39,60 +39,23 @@ func (s *SalesRepository) RecordCashierShift(ctx context.Context, businessID str
 }
 
 func (s *SalesRepository) CashierWorkload(ctx context.Context, businessID, date string) (models.CashierWorkload, error) {
-	report := models.CashierWorkload{Date: date, Timezone: "Europe/Moscow"}
-	rows, err := s.db.Query(ctx, `
-		WITH day AS (
-			SELECT ($2::date::timestamp AT TIME ZONE $3) AS lo,
-			       (($2::date + 1)::timestamp AT TIME ZONE $3) AS hi
-		), sales AS (
-			SELECT EXTRACT(HOUR FROM sold_at AT TIME ZONE $3)::int AS hour, COUNT(*) AS receipts
-			FROM receipts, day
-			WHERE business_id = $1 AND sold_at >= day.lo AND sold_at < day.hi
-			GROUP BY 1
-		), slots AS (
-			SELECT EXTRACT(HOUR FROM start_at AT TIME ZONE $3)::int AS hour,
-			       start_at, LEAST(start_at + interval '1 hour', day.hi) AS end_at
-			FROM day CROSS JOIN LATERAL
-			     generate_series(day.lo, day.hi - interval '1 microsecond', interval '1 hour') AS slot(start_at)
-		), cashier_intervals AS (
-			SELECT h.hour, s.cashier_id,
-			       range_agg(tstzrange(GREATEST(h.start_at, s.starts_at), LEAST(h.end_at, s.ends_at), '[)')) AS worked
-			FROM slots h JOIN cashier_shifts s ON s.business_id = $1
-			  AND s.starts_at < h.end_at AND s.ends_at > h.start_at
-			GROUP BY h.hour, s.cashier_id
-		), staff AS (
-			SELECT hour, COUNT(DISTINCT cashier_id) AS cashiers,
-			       SUM(EXTRACT(EPOCH FROM upper(span) - lower(span))) / 3600 AS cashier_hours
-			FROM cashier_intervals CROSS JOIN LATERAL unnest(worked) AS intervals(span)
-			GROUP BY hour
-		)
-		SELECT h.hour, COALESCE(sales.receipts, 0), COALESCE(staff.cashiers, 0),
-		       COALESCE(staff.cashier_hours, 0)::float8
-		FROM businesses CROSS JOIN generate_series(0, 23) AS h(hour)
-		LEFT JOIN sales USING (hour) LEFT JOIN staff USING (hour)
-		WHERE businesses.id = $1 ORDER BY h.hour`, businessID, date, report.Timezone)
+	report := models.CashierWorkload{Date: date, Timezone: cashierTimezone}
+	facts, err := s.cashierHours(ctx, businessID, []string{date}, "")
 	if err != nil {
 		return report, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var hour models.CashierWorkloadHour
-		if err := rows.Scan(&hour.Hour, &hour.ReceiptCount, &hour.CashierCount, &hour.CashierHours); err != nil {
-			return report, err
+	for _, fact := range facts[date] {
+		hour := models.CashierWorkloadHour{
+			Hour: fact.hour, ReceiptCount: fact.receipts,
+			CashierCount: fact.cashiers, CashierHours: fact.hours,
 		}
-		if hour.CashierCount > 0 {
-			perCashier := float64(hour.ReceiptCount) / float64(hour.CashierCount)
-			perCashierHour := float64(hour.ReceiptCount) / hour.CashierHours
+		if fact.cashiers > 0 {
+			perCashier := float64(fact.receipts) / float64(fact.cashiers)
+			perCashierHour := float64(fact.receipts) / fact.hours
 			hour.ReceiptsPerCashier = &perCashier
 			hour.ReceiptsPerCashierHour = &perCashierHour
 		}
 		report.Hourly = append(report.Hourly, hour)
-	}
-	if err := rows.Err(); err != nil {
-		return report, err
-	}
-	if len(report.Hourly) == 0 {
-		return report, ErrBusinessNotFound
 	}
 	return report, nil
 }

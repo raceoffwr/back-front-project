@@ -60,3 +60,20 @@ func (h *SalesHandler) CashierWorkload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(report)
 }
+
+func (h *SalesHandler) StaffingRecommendations(w http.ResponseWriter, r *http.Request) {
+	if !validBusinessID(w, r) {
+		return
+	}
+	date, ok := reportDate(w, r)
+	if !ok {
+		return
+	}
+	report, err := h.repo.StaffingRecommendations(r.Context(), r.PathValue("id"), date)
+	if err != nil {
+		writeSalesError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	json.NewEncoder(w).Encode(report)
+}
