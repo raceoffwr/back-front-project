@@ -10,10 +10,17 @@ type cashierHour struct {
 	cashiers  int64
 	hours     float64
 	minOnDuty int
+	coverage  []coveragePeriod
+}
+
+type coveragePeriod struct {
+	StartMicros int64 `json:"start_us"`
+	EndMicros   int64 `json:"end_us"`
+	OnDuty      int   `json:"on_duty"`
 }
 
 // Read the requested local dates in one snapshot, keeping sales independent of shift joins.
-func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, dates []string) (map[string][]cashierHour, error) {
+func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, dates []string, coverageDate string) (map[string][]cashierHour, error) {
 	rows, err := s.db.Query(ctx, `
 		WITH days AS (
 			SELECT date, date::date::timestamp AT TIME ZONE $3 AS lo,
@@ -46,18 +53,24 @@ func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, d
 			UNION ALL SELECT lo, upper(span), -1 FROM spans
 		), on_duty AS (
 			-- Combine simultaneous arrivals and departures before measuring coverage.
-			SELECT lo, t, SUM(SUM(delta)) OVER (PARTITION BY lo ORDER BY t) AS n
+			SELECT lo, t, SUM(SUM(delta)) OVER times AS n, LEAD(t) OVER times AS next_t
 			FROM changes GROUP BY lo, t
+			WINDOW times AS (PARTITION BY lo ORDER BY t)
 		), coverage AS (
-			SELECT h.date, h.hour, MIN(n)::int AS minimum
+			SELECT h.date, h.hour, MIN(n)::int AS minimum,
+			       jsonb_agg(jsonb_build_object(
+			           'start_us', (EXTRACT(EPOCH FROM c.t) * 1000000)::bigint,
+			           'end_us', (EXTRACT(EPOCH FROM COALESCE(c.next_t, h.hi)) * 1000000)::bigint,
+			           'on_duty', c.n::int
+			       ) ORDER BY c.t) FILTER (WHERE h.date = $4) AS periods
 			FROM slots h JOIN on_duty c ON c.lo = h.lo AND c.t < h.hi GROUP BY h.date, h.hour
 		)
 		SELECT d.date, h.hour, COALESCE(sales.receipts, 0), COALESCE(staff.cashiers, 0),
-		       COALESCE(staff.cashier_hours, 0)::float8, COALESCE(coverage.minimum, 0)
+		       COALESCE(staff.cashier_hours, 0)::float8, COALESCE(coverage.minimum, 0), coverage.periods
 		FROM businesses CROSS JOIN days d CROSS JOIN generate_series(0, 23) AS h(hour)
 		LEFT JOIN sales USING (date, hour) LEFT JOIN staff USING (date, hour)
 		LEFT JOIN coverage USING (date, hour)
-		WHERE businesses.id = $1 ORDER BY d.date, h.hour`, businessID, dates, cashierTimezone)
+		WHERE businesses.id = $1 ORDER BY d.date, h.hour`, businessID, dates, cashierTimezone, coverageDate)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +79,7 @@ func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, d
 	for rows.Next() {
 		var date string
 		var h cashierHour
-		if err := rows.Scan(&date, &h.hour, &h.receipts, &h.cashiers, &h.hours, &h.minOnDuty); err != nil {
+		if err := rows.Scan(&date, &h.hour, &h.receipts, &h.cashiers, &h.hours, &h.minOnDuty, &h.coverage); err != nil {
 			return nil, err
 		}
 		result[date] = append(result[date], h)

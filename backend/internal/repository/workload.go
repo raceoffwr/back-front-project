@@ -40,7 +40,7 @@ func (s *SalesRepository) RecordCashierShift(ctx context.Context, businessID str
 
 func (s *SalesRepository) CashierWorkload(ctx context.Context, businessID, date string) (models.CashierWorkload, error) {
 	report := models.CashierWorkload{Date: date, Timezone: cashierTimezone}
-	facts, err := s.cashierHours(ctx, businessID, []string{date})
+	facts, err := s.cashierHours(ctx, businessID, []string{date}, "")
 	if err != nil {
 		return report, err
 	}

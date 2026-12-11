@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/raceoffwr/back-front-project/backend/internal/models"
 )
@@ -54,6 +55,7 @@ func TestStaffingRecommendationsWithPostgres(t *testing.T) {
 		sales(cafe, day, 9, 2)
 		sales(cafe, day, 10, []int{4, 6, 6, 12}[i])
 		sales(cafe, day, 11, 2)
+		sales(cafe, day, 23, 1)
 		if i == 0 {
 			one := get()
 			if one.BaselineReceiptsPerCashierHour != nil || one.Hourly[10].ObservedDays != 1 || one.Hourly[10].RecommendedCashiers != nil {
@@ -71,7 +73,8 @@ func TestStaffingRecommendationsWithPostgres(t *testing.T) {
 	shift(cafe, "A", "2025-03-31", "09:00", "11:30")
 	shift(cafe, "A", "2025-03-31", "09:30", "11:00")
 	shift(cafe, "B", "2025-03-31", "10:00", "10:15")
-	shift(cafe, "C", "2025-03-31", "10:30", "11:00")
+	shift(cafe, "C", "2025-03-31", "10:30", "10:45")
+	shift(cafe, "E", "2025-03-31", "10:45", "11:00")
 	shift(cafe, "D", "2025-03-31", "11:30", "12:00")
 
 	r := get()
@@ -95,6 +98,42 @@ func TestStaffingRecommendationsWithPostgres(t *testing.T) {
 	if h := r.Hourly[17]; h.ObservedDays != 1 || h.PlanningReceipts != nil || h.RecommendedCashiers != nil || h.IsPeak {
 		t.Errorf("unreliable hour: %+v", h)
 	}
+	// Inputs below are UTC. The report date is Moscow time (UTC+3).
+	window := func(start, end string, extra int) models.ReinforcementInterval {
+		t.Helper()
+		at := func(clock string) time.Time {
+			instant, err := time.Parse(time.RFC3339Nano, "2025-03-31T"+clock+"Z")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return instant
+		}
+		return models.ReinforcementInterval{StartsAt: at(start), EndsAt: at(end), AdditionalCashiers: extra}
+	}
+	checkWindows := func(h int, want []models.ReinforcementInterval) {
+		t.Helper()
+		got := r.Hourly[h].ReinforcementIntervals
+		if (got == nil) != (want == nil) || !slices.Equal(got, want) {
+			t.Errorf("hour %d intervals: got %#v, want %#v", h, got, want)
+		}
+	}
+	checkWindows(8, []models.ReinforcementInterval{window("05:00:00", "06:00:00", 1)})
+	checkWindows(9, []models.ReinforcementInterval{})
+	checkWindows(10, []models.ReinforcementInterval{
+		window("07:00:00", "07:15:00", 1), window("07:15:00", "07:30:00", 2),
+		window("07:30:00", "08:00:00", 1),
+	})
+	checkWindows(11, []models.ReinforcementInterval{})
+	checkWindows(17, nil)
+	checkWindows(23, []models.ReinforcementInterval{window("20:00:00", "21:00:00", 1)})
+
+	// A covered break must separate otherwise identical shortfalls on either side.
+	post(cafe+"/cashier-shifts", `{"cashier_id":"F","starts_at":"2025-03-31T10:35:10.123456+03:00","ends_at":"2025-03-31T10:40:00+03:00"}`)
+	r = get()
+	checkWindows(10, []models.ReinforcementInterval{
+		window("07:00:00", "07:15:00", 1), window("07:15:00", "07:30:00", 2),
+		window("07:30:00", "07:35:10.123456", 1), window("07:40:00", "08:00:00", 1),
+	})
 	for url, status := range map[string]int{
 		cafe + "/analytics/staffing-recommendations?date=2025-02-31":  400,
 		"/api/businesses/00000000-0000-0000-0000-000000000000" + path: 404,
