@@ -14,7 +14,7 @@ export default function BusinessCard({ business, index }: BusinessCardProps) {
     <article className="business-card">
       <div className="card-top">
         <span className="card-number">{String(index + 1).padStart(2, '0')}</span>
-        <span className="card-mark" aria-hidden="true">↗</span>
+        <a className="report-link" href={`#businesses/${encodeURIComponent(business.id)}`} aria-label={`Открыть отчёты компании ${business.name}`}>Отчёты <span aria-hidden="true">↗</span></a>
       </div>
       <h3>{business.name}</h3>
       <div className="card-bottom">
