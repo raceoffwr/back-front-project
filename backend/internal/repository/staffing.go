@@ -41,7 +41,7 @@ func (s *SalesRepository) StaffingRecommendations(ctx context.Context, businessI
 	}
 	y, m, d := time.Now().In(zone).Date()
 	report.HistoryDates = comparableDates(target, time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-	facts, err := s.cashierHours(ctx, businessID, append([]string{date}, report.HistoryDates...))
+	facts, err := s.cashierHours(ctx, businessID, append([]string{date}, report.HistoryDates...), date)
 	if err != nil {
 		return report, err
 	}
@@ -87,6 +87,7 @@ func buildStaffingPlan(report *models.StaffingRecommendations, facts map[string]
 				extra := max(0, required-target.minOnDuty)
 				h.RecommendedCashiers = &required
 				h.AdditionalCashiers = &extra
+				h.ReinforcementIntervals = reinforcementIntervals(required, target.coverage)
 			}
 		}
 		report.Hourly = append(report.Hourly, h)
@@ -95,4 +96,27 @@ func buildStaffingPlan(report *models.StaffingRecommendations, facts map[string]
 		h := &report.Hourly[i]
 		h.IsPeak = peak > 0 && h.PlanningReceipts != nil && *h.PlanningReceipts == peak
 	}
+}
+
+func reinforcementIntervals(required int, coverage []coveragePeriod) []models.ReinforcementInterval {
+	intervals := make([]models.ReinforcementInterval, 0)
+	for _, span := range coverage {
+		missing := required - span.OnDuty
+		if missing <= 0 {
+			continue
+		}
+		start, end := time.UnixMicro(span.StartMicros).UTC(), time.UnixMicro(span.EndMicros).UTC()
+		// A handover can change the people on duty without changing the shortfall.
+		if n := len(intervals); n > 0 {
+			last := &intervals[n-1]
+			if last.AdditionalCashiers == missing && last.EndsAt.Equal(start) {
+				last.EndsAt = end
+				continue
+			}
+		}
+		intervals = append(intervals, models.ReinforcementInterval{
+			StartsAt: start, EndsAt: end, AdditionalCashiers: missing,
+		})
+	}
+	return intervals
 }
