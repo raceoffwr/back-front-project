@@ -12,7 +12,7 @@ cp .env.example .env
 docker compose up -d db
 ```
 
-Команда ниже проверяет готовность PostgreSQL. Когда она выведет `accepting connections`, примените миграции по порядку. Для существующей базы примените только новые миграции. Если таблица чеков уже есть, для учёта блюд достаточно миграции 000003.
+Команда ниже проверяет готовность PostgreSQL. Когда она выведет `accepting connections`, примените миграции по порядку. Для существующей базы примените только новые миграции. Миграция 000003 добавляет состав чеков, а 000004 создаёт таблицу смен кассиров.
 
 ```sh
 docker compose exec -T db pg_isready -h 127.0.0.1 -U crona_user -d crona_db
@@ -22,6 +22,7 @@ docker compose exec -T db pg_isready -h 127.0.0.1 -U crona_user -d crona_db
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U crona_user -d crona_db < migrations/000001_create_businesses_table.up.sql
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U crona_user -d crona_db < migrations/000002_create_receipts_table.up.sql
 docker compose exec -T db psql -v ON_ERROR_STOP=1 -U crona_user -d crona_db < migrations/000003_add_receipt_items.up.sql
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U crona_user -d crona_db < migrations/000004_create_cashier_shifts.up.sql
 go run ./cmd/api
 ```
 
@@ -107,3 +108,37 @@ curl -sS "$API/businesses/$BUSINESS_ID/analytics/menu?date=2026-12-10"
 В `dishes` входят до десяти блюд по числу проданных порций. При равенстве они упорядочены по `product_id`. Если название менялось, отображается последнее из чеков за этот день. Поле `receipt_count` внутри блюда показывает, в скольких чеках оно встречалось.
 
 На верхнем уровне `receipt_count` включает все чеки за день, а `receipts_with_items` — чеки с известным составом. Старые чеки по-прежнему входят в выручку. Если состав неизвестен у всех чеков, `dishes` будет пустым массивом.
+
+## Нагрузка на кассиров
+
+Передайте интервалы работы на кассе через `POST /api/businesses/{id}/cashier-shifts`. Используйте стабильный в рамках компании `cashier_id` (до 128 байт) и время в RFC 3339 с часовым поясом. Например, первый кассир работал с 09:00 до 11:00, а второй вышел в 10:30.
+
+```sh
+curl -sS -X POST "$API/businesses/$BUSINESS_ID/cashier-shifts" \
+  -H 'Content-Type: application/json' \
+  -d '{"cashier_id":"cashier-1","starts_at":"2026-12-10T09:00:00+03:00","ends_at":"2026-12-10T11:00:00+03:00"}'
+curl -sS -X POST "$API/businesses/$BUSINESS_ID/cashier-shifts" \
+  -H 'Content-Type: application/json' \
+  -d '{"cashier_id":"cashier-2","starts_at":"2026-12-10T10:30:00+03:00","ends_at":"2026-12-10T11:00:00+03:00"}'
+curl -sS "$API/businesses/$BUSINESS_ID/analytics/cashier-workload?date=2026-12-10"
+```
+
+Ответ содержит `date`, `timezone` и массив `hourly` из 24 элементов в порядке от 0 до 23 по Москве. Если с 10:00 до 11:00 компания пробила шесть чеков, элемент `hourly[10]` выглядит так.
+
+```json
+{
+  "hour": 10,
+  "receipt_count": 6,
+  "cashier_count": 2,
+  "cashier_hours": 1.5,
+  "receipts_per_cashier": 3,
+  "receipts_per_cashier_hour": 4
+}
+```
+
+- `receipt_count` включает все чеки компании за час. `cashier_count` — число разных сотрудников, работавших на кассе хотя бы часть этого часа.
+- `receipts_per_cashier` — среднее по команде за час. Для примера выше это 6 / 2 = 3 чека на сотрудника.
+- `cashier_hours` — сумма времени работы кассиров в этом часе. `receipts_per_cashier_hour` учитывает продолжительность смен. В примере это 6 / (1 + 0,5) = 4 чека на человеко-час.
+- Если смена есть, а чеков нет, обе средние равны нулю. При отсутствии зарегистрированных смен обе средние равны `null`, а число чеков остаётся видимым.
+
+Начало смены включается в интервал, окончание исключается. Ночные смены распределяются по соответствующим дням и часам. Пересекающиеся интервалы одного кассира учитываются один раз, перерывы между интервалами исключаются. Создание возвращает `201`, повтор той же смены — `200`, другое время окончания при тех же кассире и начале — `409`.
