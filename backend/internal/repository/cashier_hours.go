@@ -1,12 +1,21 @@
 package repository
 
-import "context"
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type queryer interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}
 
 const cashierTimezone = "Europe/Moscow"
 
 type cashierHour struct {
 	hour      int
 	receipts  int64
+	revenue   int64
 	cashiers  int64
 	hours     float64
 	minOnDuty int
@@ -20,14 +29,14 @@ type coveragePeriod struct {
 }
 
 // Read the requested local dates in one snapshot, keeping sales independent of shift joins.
-func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, dates []string, coverageDate string) (map[string][]cashierHour, error) {
-	rows, err := s.db.Query(ctx, `
+func cashierHours(ctx context.Context, db queryer, businessID string, dates []string, coverageDate string) (map[string][]cashierHour, error) {
+	rows, err := db.Query(ctx, `
 		WITH days AS (
 			SELECT date, date::date::timestamp AT TIME ZONE $3 AS lo,
 			       (date::date + 1)::timestamp AT TIME ZONE $3 AS hi
 			FROM unnest($2::text[]) AS d(date)
 		), sales AS (
-			SELECT d.date, EXTRACT(HOUR FROM sold_at AT TIME ZONE $3)::int AS hour, COUNT(*) AS receipts
+			SELECT d.date, EXTRACT(HOUR FROM sold_at AT TIME ZONE $3)::int AS hour, COUNT(*) AS receipts, SUM(amount_kopecks) AS revenue
 			FROM days d JOIN receipts ON business_id = $1 AND sold_at >= d.lo AND sold_at < d.hi
 			GROUP BY 1, 2
 		), slots AS (
@@ -65,7 +74,7 @@ func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, d
 			       ) ORDER BY c.t) FILTER (WHERE h.date = $4) AS periods
 			FROM slots h JOIN on_duty c ON c.lo = h.lo AND c.t < h.hi GROUP BY h.date, h.hour
 		)
-		SELECT d.date, h.hour, COALESCE(sales.receipts, 0), COALESCE(staff.cashiers, 0),
+		SELECT d.date, h.hour, COALESCE(sales.receipts, 0), COALESCE(sales.revenue, 0), COALESCE(staff.cashiers, 0),
 		       COALESCE(staff.cashier_hours, 0)::float8, COALESCE(coverage.minimum, 0), coverage.periods
 		FROM businesses CROSS JOIN days d CROSS JOIN generate_series(0, 23) AS h(hour)
 		LEFT JOIN sales USING (date, hour) LEFT JOIN staff USING (date, hour)
@@ -79,7 +88,7 @@ func (s *SalesRepository) cashierHours(ctx context.Context, businessID string, d
 	for rows.Next() {
 		var date string
 		var h cashierHour
-		if err := rows.Scan(&date, &h.hour, &h.receipts, &h.cashiers, &h.hours, &h.minOnDuty, &h.coverage); err != nil {
+		if err := rows.Scan(&date, &h.hour, &h.receipts, &h.revenue, &h.cashiers, &h.hours, &h.minOnDuty, &h.coverage); err != nil {
 			return nil, err
 		}
 		result[date] = append(result[date], h)

@@ -49,7 +49,7 @@ func (r *businessRepository) GetAll(ctx context.Context) ([]models.Business, err
 	}
 	defer rows.Close()
 
-	var businesses []models.Business
+	businesses := []models.Business{}
 
 	for rows.Next() {
 		var b models.Business
