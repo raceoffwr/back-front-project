@@ -23,3 +23,7 @@ main
 .idea/
 .vscode/
 *.swp
+# Local deployments
+__pycache__/
+*.dump
+/release/

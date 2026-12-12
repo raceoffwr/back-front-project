@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -35,7 +36,7 @@ var importTables = map[string]importTable{
 
 // Import writes the complete batch or rolls it back. The second statement sees
 // the winner of any concurrent insert, including a retry of the same batch.
-func (s *SalesRepository) Import(ctx context.Context, id, kind string, records any) (int64, error) {
+func (s *SalesRepository) Import(ctx context.Context, id, kind string, records any, received int) (int64, error) {
 	spec, ok := importTables[kind]
 	if !ok {
 		return 0, errors.New("unknown import type")
@@ -78,5 +79,30 @@ func (s *SalesRepository) Import(ctx context.Context, id, kind string, records a
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, err
 	}
+	_, err = tx.Exec(ctx, `INSERT INTO import_history(business_id,kind,received,inserted)
+ VALUES ($1,$2,$3,$4)`, id, kind, received, result.RowsAffected())
+	if err != nil {
+		return 0, err
+	}
 	return result.RowsAffected(), tx.Commit(ctx)
+}
+
+type ImportEntry struct {
+	ImportedAt time.Time `json:"imported_at"`
+	Kind       string    `json:"kind"`
+	Received   int       `json:"received"`
+	Inserted   int       `json:"inserted"`
+}
+
+func (s *SalesRepository) ImportHistory(ctx context.Context, id string) ([]ImportEntry, error) {
+	var entries []ImportEntry
+	err := s.db.QueryRow(ctx, `
+  SELECT COALESCE((SELECT jsonb_agg(recent) FROM (
+     SELECT imported_at,kind,received,inserted FROM import_history WHERE business_id=$1
+     ORDER BY imported_at DESC,id DESC LIMIT 50
+  ) recent),'[]'::jsonb) FROM businesses WHERE id=$1`, id).Scan(&entries)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrBusinessNotFound
+	}
+	return entries, err
 }

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -28,7 +29,18 @@ func main() {
 		log.Println("Файл .env не найден, используем системные переменные")
 	}
 
-	keys, err := parseKeys(os.Getenv("CRONA_API_KEYS"))
+	rawKeys := os.Getenv("CRONA_API_KEYS")
+	if file := os.Getenv("CRONA_API_KEYS_FILE"); file != "" {
+		if rawKeys != "" {
+			log.Fatal("Настройте только один источник ключей")
+		}
+		data, err := os.ReadFile(file)
+		if err != nil || len(data) == 0 {
+			log.Fatal("Не удалось прочитать файл ключей")
+		}
+		rawKeys = string(data)
+	}
+	keys, err := parseKeys(rawKeys)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -36,7 +48,10 @@ func main() {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	if len(keys) == 0 && !net.ParseIP(host).IsLoopback() {
+	if mode := os.Getenv("CRONA_ENV"); mode != "" && mode != "development" && mode != "production" {
+		log.Fatal("Неизвестный CRONA_ENV")
+	}
+	if len(keys) == 0 && (!net.ParseIP(host).IsLoopback() || os.Getenv("CRONA_ENV") == "production") {
 		log.Fatal("Для внешнего доступа настройте CRONA_API_KEYS")
 	}
 	ctx := context.Background()
@@ -53,12 +68,21 @@ func main() {
 		port = "8080"
 	}
 
+	mux := authenticatedRouter(pool, keys)
+	if static := os.Getenv("CRONA_STATIC"); static != "" {
+		if info, err := os.Stat(filepath.Join(static, "index.html")); err != nil || !info.Mode().IsRegular() {
+			log.Fatal("Не найдена сборка интерфейса CRONA_STATIC")
+		}
+		mux.Handle("GET /", staticFiles(static))
+	}
 	srv := &http.Server{
-		Addr:         net.JoinHostPort(host, port),
-		Handler:      authenticatedRouter(pool, keys),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              net.JoinHostPort(host, port),
+		Handler:           serviceHandler(mux, pool, keys),
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    32768,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
@@ -74,7 +98,7 @@ func main() {
 
 	log.Println("Завершение работы сервера...")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -109,8 +133,12 @@ func authenticatedRouter(pool *pgxpool.Pool, keys accessKeys) *http.ServeMux {
 		})
 	})
 
+	auth := authService{keys: keys, db: pool, secure: os.Getenv("CRONA_ENV") == "production"}
+	for _, method := range []string{"POST", "GET", "DELETE"} {
+		mux.HandleFunc(method+" /api/session", auth.session)
+	}
 	register := func(pattern string, handler http.HandlerFunc) {
-		mux.HandleFunc(pattern, keys.protect(handler))
+		mux.HandleFunc(pattern, auth.protect(handler))
 	}
 	register("POST /api/businesses", businessHandler.Create)
 
@@ -124,6 +152,7 @@ func authenticatedRouter(pool *pgxpool.Pool, keys accessKeys) *http.ServeMux {
 	register("GET /api/businesses/{id}/analytics/cashier-workload", salesHandler.CashierWorkload)
 	register("GET /api/businesses/{id}/analytics/staffing-recommendations", salesHandler.StaffingRecommendations)
 	register("POST /api/businesses/{id}/imports/{kind}", salesHandler.Import)
+	register("GET /api/businesses/{id}/imports", salesHandler.ImportHistory)
 	register("GET /api/businesses/{id}/analytics/operations", salesHandler.Operations)
 	register("GET /api/businesses/{id}/analytics/metrics", salesHandler.Metrics)
 	register("GET /api/businesses/{id}/analytics/purchasing", salesHandler.Purchasing)

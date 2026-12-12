@@ -15,6 +15,7 @@ function serverMessage(data: unknown): string | null {
 }
 
 export async function parseResponse(response: Response): Promise<unknown> {
+  if (response.status === 401) window.dispatchEvent(new Event('crona-expired'))
   if (!response.ok) {
     const raw = await response.text()
     let data: unknown = raw

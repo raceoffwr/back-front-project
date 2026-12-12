@@ -246,7 +246,7 @@ func (h *SalesHandler) Import(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	added, err := h.repo.Import(r.Context(), r.PathValue("id"), kind, records)
+	added, err := h.repo.Import(r.Context(), r.PathValue("id"), kind, records, len(rows))
 	var conflict *repository.ImportConflict
 	if errors.As(err, &conflict) {
 		http.Error(w, err.Error(), 409)
@@ -258,4 +258,17 @@ func (h *SalesHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(map[string]int64{"inserted": added, "duplicates": int64(len(rows)) - added})
+}
+
+func (h *SalesHandler) ImportHistory(w http.ResponseWriter, r *http.Request) {
+	if !validBusinessID(w, r) {
+		return
+	}
+	entries, err := h.repo.ImportHistory(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeSalesError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(entries)
 }
