@@ -1,11 +1,14 @@
+import { publicDemo, exampleId } from './api/transport'
 import { useCallback, useEffect, useState } from 'react'
 import { createBusiness, getBusinesses, type Business } from './api/businesses'
+import Access, { type Session } from './components/Access'
 import BusinessCard from './components/BusinessCard'
 import BusinessForm from './components/BusinessForm'
 import CompanyDashboard from './components/CompanyDashboard'
 import { messageFromError } from './api/response'
 
 function reportIdFromHash() {
+  if (publicDemo && !window.location.hash) return exampleId
   const match = /^#businesses\/([a-zA-Z0-9-]+)$/.exec(window.location.hash)
   return match?.[1] ?? null
 }
@@ -13,7 +16,23 @@ function reportIdFromHash() {
 const latestBusinessIdKey = 'crona:last-created-business-id'
 
 export default function App() {
-  const [reportId, setReportId] = useState(reportIdFromHash)
+  if (publicDemo) return <Workspace session={{admin:true,secured:false}} logout={()=>{}}/>
+  return <Access>{(session, logout) => <Workspace session={session} logout={logout} />}</Access>
+}
+
+function Workspace({session, logout}: {session:Session; logout:()=>void}) {
+  const [selectedId, setReportId] = useState(reportIdFromHash)
+  const [businesses, setBusinesses] = useState<Business[]>([])
+  // Only the example exists after a reload or when opening a shared URL.
+  const expiredDemo = publicDemo && selectedId && selectedId !== exampleId &&
+    !businesses.some(company => company.id === selectedId)
+  const reportId = expiredDemo ? exampleId : session.admin ? selectedId : session.business_id
+  useEffect(() => {
+    if (expiredDemo) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setReportId(exampleId)
+    }
+  }, [expiredDemo])
   useEffect(() => {
     const navigate = () => setReportId(reportIdFromHash())
     window.addEventListener('hashchange', navigate)
@@ -26,12 +45,12 @@ export default function App() {
     }
   }, [reportId])
 
-  const [businesses, setBusinesses] = useState<Business[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(() => {
+    if (publicDemo) return null
     try { return localStorage.getItem(latestBusinessIdKey) } catch { return null }
   })
 
@@ -49,10 +68,11 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (!session.admin) return
     const controller = new AbortController()
     void loadBusinesses(controller.signal)
     return () => controller.abort()
-  }, [loadBusinesses])
+  }, [loadBusinesses, session.admin])
 
   async function handleCreate(name: string) {
     setIsSaving(true)
@@ -61,6 +81,10 @@ export default function App() {
       const business = await createBusiness(name)
       setBusinesses((current) => [business, ...current.filter((item) => item.id !== business.id)])
       setLoadError(null)
+      if (publicDemo) {
+        window.location.hash='businesses/'+business.id
+        return
+      }
       setLastCreatedId(business.id)
       try { localStorage.setItem(latestBusinessIdKey, business.id) } catch { /* Доступ к хранилищу может быть запрещён. */ }
     } catch (error) {
@@ -78,21 +102,24 @@ export default function App() {
           <img src="/crona-logo.png" alt="" />
         </a>
         <span className="header-caption">ПЛАТФОРМА БИЗНЕС-АНАЛИТИКИ</span>
-        {!reportId && <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>}
+        {publicDemo && <a className="demo-link" href={'#businesses/'+exampleId}>Демо кафе</a>}
+        {session.secured && <button className="sign-out" onClick={logout}>Выйти</button>}
+        {!publicDemo && !session.secured && !reportId && <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>}
       </header>
 
+      {publicDemo && <aside className="demo-info"><strong>Демонстрация</strong><span>Учебные данные. Изменения видны только в этой вкладке и исчезнут после перезагрузки.</span></aside>}
       {reportId ? (
-        <CompanyDashboard key={reportId} businessId={reportId} name={businesses.find(b => b.id === reportId)?.name} />
+        <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
       ) : <main id="top">
         <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <div className="hero-kicker"><span className="status-dot" /> РЕЕСТР КОМПАНИЙ</div>
             <h1 id="hero-title">Бизнес-данные.<br /><em>Единая картина.</em></h1>
-            <p>CRONA разрабатывается для объединения данных из бизнес-систем и анализа процессов. Выберите компанию, чтобы посмотреть продажи и спланировать работу кассиров.</p>
+            <p>Выберите компанию, чтобы проверить продажи и обслуживание, спланировать смены или рассчитать закупки.</p>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="hero-logo"><img src="/crona-logo.png" alt="" /></div>
-            <span className="art-label art-label-top">01 / РЕЕСТР КОМПАНИЙ</span>
+
             <span className="art-label art-label-bottom">CRONA © 2026</span>
           </div>
         </section>

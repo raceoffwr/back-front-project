@@ -14,6 +14,10 @@ const minObservedDays = 2
 
 // Dates use calendar-day values at UTC midnight; "today" is the Moscow calendar date.
 func comparableDates(target, today time.Time) []string {
+	return previousWeekdays(target, today, historyWeeks)
+}
+
+func previousWeekdays(target, today time.Time, weeks int) []string {
 	cutoff := target
 	if today.Before(cutoff) {
 		cutoff = today
@@ -21,8 +25,8 @@ func comparableDates(target, today time.Time) []string {
 	last := cutoff.AddDate(0, 0, -1)
 	offset := (int(last.Weekday()) - int(target.Weekday()) + 7) % 7
 	last = last.AddDate(0, 0, -offset)
-	dates := make([]string, 0, historyWeeks)
-	for len(dates) < historyWeeks && last.Year() >= 1 {
+	dates := make([]string, 0, weeks)
+	for len(dates) < weeks && last.Year() >= 1 {
 		dates = append(dates, last.Format(time.DateOnly))
 		last = last.AddDate(0, 0, -7)
 	}
@@ -41,7 +45,7 @@ func (s *SalesRepository) StaffingRecommendations(ctx context.Context, businessI
 	}
 	y, m, d := time.Now().In(zone).Date()
 	report.HistoryDates = comparableDates(target, time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-	facts, err := s.cashierHours(ctx, businessID, append([]string{date}, report.HistoryDates...), date)
+	facts, err := cashierHours(ctx, s.db, businessID, append([]string{date}, report.HistoryDates...), date)
 	if err != nil {
 		return report, err
 	}

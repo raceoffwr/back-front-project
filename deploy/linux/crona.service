@@ -1,0 +1,27 @@
+[Unit]
+Description=Crona analytics and dashboard
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=crona
+Group=crona
+WorkingDirectory=/opt/crona
+Environment=CRONA_ENV=production CRONA_STATIC=/opt/crona/public CRONA_API_KEYS_FILE=/etc/crona/keys.json
+Environment=PGHOST=/var/run/postgresql DB_PORT=5432 DB_USER=crona DB_NAME=crona APP_HOST=127.0.0.1 APP_PORT=51820
+ExecStart=/opt/crona/bin/crona
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

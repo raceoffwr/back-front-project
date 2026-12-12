@@ -1,0 +1,10 @@
+[
+  {
+    "external_id": "crona-example-20261207",
+    "sold_at": "2026-12-07T13:15:00+03:00",
+    "amount_kopecks": 29000,
+    "items": [
+      { "product_id": "latte", "name": "Латте", "quantity": 1 }
+    ]
+  }
+]
