@@ -1,3 +1,4 @@
+import { apiFetch, publicDemo } from '../api/transport'
 import { useState, useEffect, type FormEvent } from 'react'
 import { z } from 'zod'
 import { messageFromError, parseResponse } from '../api/response'
@@ -27,7 +28,7 @@ export default function ImportData({id}:{id:string}) {
   const url='/api/businesses/'+encodeURIComponent(id)+'/imports'
   useEffect(()=>{
     const controller=new AbortController()
-    fetch(url,{signal:controller.signal}).then(parseResponse).then(result=>{
+    apiFetch(url,{signal:controller.signal}).then(parseResponse).then(result=>{
       if(!controller.signal.aborted){ setHistory(historySchema.parse(result)); setHistoryError('') }
     }).catch(e=>{ if(!controller.signal.aborted) setHistoryError(messageFromError(e)) })
     return ()=>controller.abort()
@@ -43,7 +44,7 @@ export default function ImportData({id}:{id:string}) {
     setBusy(true)
     try {
       const type=file.name.toLowerCase().endsWith('.csv')?'text/csv':'application/json'
-      const result=await parseResponse(await fetch(url+'/'+kind,{method:'POST',headers:{'Content-Type':type,'X-Crona-Request':'1'},body:file}))
+      const result=await parseResponse(await apiFetch(url+'/'+kind,{method:'POST',headers:{'Content-Type':type,'X-Crona-Request':'1'},body:file}))
       const counts=z.object({inserted:z.number(),duplicates:z.number()}).parse(result)
       setNotice(`${formats[kind][0]} · добавлено ${counts.inserted}, повторов ${counts.duplicates}.`)
       form.querySelector('input')!.value=''
@@ -54,6 +55,10 @@ export default function ImportData({id}:{id:string}) {
   return <>
     <section className="report-box">
       <div className="report-box-title"><h2>Загрузка данных</h2><span className="report-note">CSV или JSON · до 5 000 записей и 8 МиБ</span></div>
+      {publicDemo && <p className="report-note">
+        Используйте учебные данные. Первый импорт запустит модуль расчётов в браузере. Изменения исчезнут после перезагрузки.
+        {kind === 'receipts' && <> <a className="sample-receipt" download href="/example-receipt.json">Скачать пример чека за 7 декабря 2026 года</a></>}
+      </p>}
       <form className="import-form" onSubmit={submit}>
         <label>Тип данных<select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value as Kind);setError('');setNotice('')}}>
           {Object.entries(formats).map(([k,[name]])=><option key={k} value={k}>{name}</option>)}

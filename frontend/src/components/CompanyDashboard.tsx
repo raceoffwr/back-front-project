@@ -1,3 +1,4 @@
+import { publicDemo, exampleDate, exampleId } from '../api/transport'
 import { useEffect, useRef, useState } from 'react'
 import { getReport, tabs, type Report, type ReportTab } from '../api/reports'
 import { messageFromError } from '../api/response'
@@ -28,15 +29,16 @@ function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportT
   if (error) return <div className="notice error-notice" role="alert">{error}
     <button onClick={() => { setError(''); setAttempt(n => n + 1) }}>Повторить</button>
   </div>
-  if (!report) return <p className="empty-state" role="status">Загружаем отчёт…</p>
+  if (!report) return <p className="empty-state" role="status">{publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
   return <Analytics report={report}/>
 }
 
 type Tab = ReportTab | 'imports'
 export default function CompanyDashboard({ businessId, name, admin }: { businessId: string; name?: string; admin:boolean }) {
+  const example=publicDemo && businessId===exampleId
   const [date, setDate] = useState(() => {
     const date=new URLSearchParams(location.search).get('date')||''
-    return validDate(date)?date:today()
+    return validDate(date)?date:example?exampleDate:today()
   })
   const [tab, setTab] = useState<Tab>('sales')
   const [version,setVersion]=useState(0)
@@ -55,8 +57,8 @@ export default function CompanyDashboard({ businessId, name, admin }: { business
   },[date])
   return <main className="dashboard">
     <div className="dashboard-tools">
-      {admin ? <a className="back-link" href="#businesses">← Все компании</a> : <span className="eyebrow">Отчёты компании</span>}
-      <button className="sign-out" onClick={()=>setTab(tab==='imports'?'sales':'imports')}>{tab==='imports'?'К отчётам':'↑ Импорт данных'}</button>
+      {admin ? <a className="back-link" href="#businesses">Все компании</a> : <span className="eyebrow">Отчёты компании</span>}
+      <button className="sign-out" onClick={()=>setTab(tab==='imports'?'sales':'imports')}>{tab==='imports'?'К отчётам':'Импорт данных'}</button>
     </div>
     <div className="dashboard-heading">
       <h1 ref={heading} tabIndex={-1}>{name || 'Отчёты компании'}</h1>
@@ -64,8 +66,10 @@ export default function CompanyDashboard({ businessId, name, admin }: { business
         <label className="report-date">Дата отчёта · Москва
           <input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} />
         </label>
-        <button className="sign-out" onClick={()=>{setDate(today());setVersion(n=>n+1)}}>Сегодня</button>
-        <button className="sign-out" aria-label="Обновить отчёт" onClick={()=>setVersion(n=>n+1)}>↻</button>
+        {example ? <div className="demo-dates" role="group" aria-label="Дни с примерами">{['06','07','08'].map(day=>
+          <button key={day} aria-pressed={date==='2026-12-'+day} onClick={()=>setDate('2026-12-'+day)}>{Number(day)} дек</button>)}</div> :
+          <button className="sign-out" onClick={()=>{setDate(today());setVersion(n=>n+1)}}>Сегодня</button>}
+        {!example && <button className="sign-out" aria-label="Обновить отчёт" onClick={()=>setVersion(n=>n+1)}>Обновить</button>}
       </div>}
     </div>
     {tab==='imports' ? <ImportData id={businessId}/> : <>

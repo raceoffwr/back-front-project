@@ -1,3 +1,4 @@
+import { apiFetch } from '../api/transport'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { z } from 'zod'
 import { messageFromError, parseResponse } from '../api/response'
@@ -18,7 +19,7 @@ export default function Access({children}: Props) {
     const expire = () => { setSession(null); setError('Сеанс завершён. Войдите ещё раз.') }
     window.addEventListener('crona-expired', expire)
     async function resume() {
-      const response = await fetch('/api/session', {signal: controller.signal})
+      const response = await apiFetch('/api/session', {signal: controller.signal})
       if (response.status !== 401) {
         const data = schema.parse(await parseResponse(response))
         if (!controller.signal.aborted) setSession(data)
@@ -39,7 +40,7 @@ export default function Access({children}: Props) {
     setPending(true)
     setError('')
     try {
-      const res = await fetch('/api/session', {method: 'POST', headers: {
+      const res = await apiFetch('/api/session', {method: 'POST', headers: {
         Authorization: 'Bearer ' + token, 'X-Crona-Request': '1',
       }})
       if (res.status === 401) throw new Error('Ключ не подошёл. Проверьте его и повторите вход.')
@@ -49,7 +50,7 @@ export default function Access({children}: Props) {
   }
   async function logout() {
     try {
-      const res = await fetch('/api/session', {method: 'DELETE', headers: {'X-Crona-Request':'1'}})
+      const res = await apiFetch('/api/session', {method: 'DELETE', headers: {'X-Crona-Request':'1'}})
       if (!res.ok) throw new Error('Не удалось выйти. Повторите попытку.')
       setSession(null)
       setError('')
