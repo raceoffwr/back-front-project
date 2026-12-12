@@ -105,3 +105,20 @@
   .report-stats dd { text-align:right; }
   .dashboard-heading h1 { font-size:clamp(1.9rem,8vw,3rem); }
 }
+
+.demo-info { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; font-size:.875rem; line-height:1.55; padding:14px 0 0; color:#465f6e; }
+.demo-info strong,.demo-link { color:#1e5949; }
+.sample-receipt { color:#1e5949; text-decoration:underline; text-underline-offset:3px; line-height:1.75; }
+.demo-link { font-size:.875rem; font-weight:bold; padding:.55rem .95rem; border-radius:20px; background:#d6e5d9; }
+.demo-info + .dashboard { padding-top:1.45rem; }
+.demo-dates { display:flex; gap:2px; padding:3px; border:1px solid #bec5c4; border-radius:7px; }
+.demo-dates button { padding:8px 11px; border:0; border-radius:4px; background:transparent; color:#26475b; font-size:.875rem; }
+.demo-dates button[aria-pressed=true] { color:white; background:#20394c; }
+.import-form select { appearance:none; padding-right:34px; background: #fffdf7 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1L6 6L11 1' fill='none' stroke='%2320394c' stroke-width='1.5'/%3E%3C/svg%3E") right 12px center no-repeat; }
+.report-table thead th,.report-tabs button,.report-date,.report-stats dt,.report-note,.fineprint { font-size:.875rem; }
+@media (max-width:640px) {
+  .demo-info { padding-top:10px; }
+  .demo-info + .dashboard { padding-top:14px; }
+  .demo-info + .dashboard .dashboard-heading { margin:1rem 0; }
+  .demo-dates button { padding:8px 7px; }
+}

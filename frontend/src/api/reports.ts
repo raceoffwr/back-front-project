@@ -1,3 +1,4 @@
+import { apiFetch } from './transport'
 import { z } from 'zod'
 import { parseResponse } from './response'
 
@@ -60,7 +61,7 @@ export type Report = { [K in ReportTab]: {tab:K; data: Reports[K]} }[ReportTab]
 
 export async function getReport(id: string, date: string, tab: ReportTab, signal: AbortSignal): Promise<Report> {
   const path = `/api/businesses/${encodeURIComponent(id)}/analytics/${tabs[tab][1]}?date=${encodeURIComponent(date)}`
-  const result = schemas[tab].safeParse(await parseResponse(await fetch(path, {signal})))
+  const result = schemas[tab].safeParse(await parseResponse(await apiFetch(path, {signal})))
   if (!result.success || result.data.date !== date) {
     throw new Error('Получен неполный отчёт или данные за другую дату. Проверьте версию сервера.')
   }
