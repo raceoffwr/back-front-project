@@ -1,0 +1,22 @@
+[Unit]
+Description=Crona HTTPS gateway
+After=network-online.target crona.service
+Wants=network-online.target
+
+[Service]
+User=caddy
+Group=caddy
+StateDirectory=crona-edge
+Environment=HOME=/var/lib/crona-edge
+EnvironmentFile=/etc/crona-edge/domain
+ExecStart=/usr/bin/caddy run --config /opt/crona/linux/Caddyfile --adapter caddyfile
+Restart=on-failure
+RestartSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -31,7 +31,7 @@ export async function getBusinesses(signal?: AbortSignal): Promise<Business[]> {
 export async function createBusiness(name: string): Promise<Business> {
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Crona-Request':'1' },
     body: JSON.stringify({ name }),
   })
   const data = await parseResponse(response)

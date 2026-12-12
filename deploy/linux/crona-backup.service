@@ -1,0 +1,15 @@
+[Unit]
+Description=Archive Crona database
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=crona_owner
+Environment=PGDATABASE=crona PGHOST=/var/run/postgresql
+ExecStart=/opt/crona/bin/backup.sh /var/backups/crona
+ExecStartPost=/usr/bin/find /var/backups/crona -maxdepth 1 -type f -name crona-*.dump* -mtime +30 -delete
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/crona
+PrivateTmp=yes
+UMask=0077

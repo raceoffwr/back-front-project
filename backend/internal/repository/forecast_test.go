@@ -14,10 +14,11 @@ func TestForecast(t *testing.T) {
 		portions int64
 	}{
 		{[]float64{2, 3}, "mean", 3},
+		{[]float64{0, 0, 1}, "mean", 0},
 		{[]float64{2, 2, 2, 2}, "mean", 2},
 		{[]float64{4, 5, 4, 5, 4, 5}, "mean", 5},
 		{[]float64{10, 20, 30, 40, 50, 60, 70, 80}, "ridge_trend", 88},
-		{[]float64{40, 30, 20, 10}, "ridge_trend", 8},
+		{[]float64{40, 30, 20, 10}, "ridge_trend", 7},
 	} {
 		var history []demandSample
 		for i, v := range tc.values {
