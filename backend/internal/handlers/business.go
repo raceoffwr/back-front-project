@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/raceoffwr/back-front-project/backend/internal/models"
 	"github.com/raceoffwr/back-front-project/backend/internal/repository"
@@ -17,15 +20,19 @@ func NewBusinessHandler(repo repository.BusinessRepository) *BusinessHandler {
 }
 
 func (h *BusinessHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var business models.Business
-
-	if err := json.NewDecoder(r.Body).Decode(&business); err != nil {
+	var input struct {
+		Name string `json:"name"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		http.Error(w, "Неверный формат JSON", http.StatusBadRequest)
 		return
 	}
 
-	if business.Name == "" {
-		http.Error(w, "Название компании обязательно", http.StatusBadRequest)
+	business := models.Business{Name: strings.TrimSpace(input.Name)}
+	if !validText(business.Name, 1020) || utf8.RuneCountInString(business.Name) > 255 {
+		http.Error(w, "Укажите название компании до 255 символов", http.StatusBadRequest)
 		return
 	}
 

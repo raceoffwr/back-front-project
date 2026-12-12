@@ -1,33 +1,52 @@
+//go:build !js
+
 package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 	"github.com/raceoffwr/back-front-project/backend/internal/database"
-	"github.com/raceoffwr/back-front-project/backend/internal/handlers"
-	"github.com/raceoffwr/back-front-project/backend/internal/repository"
 )
-
-type Response struct {
-	Status  string `json:"status"`
-	Message string `json:"message"`
-}
 
 func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Println("Файл .env не найден, используем системные переменные")
 	}
 
+	rawKeys := os.Getenv("CRONA_API_KEYS")
+	if file := os.Getenv("CRONA_API_KEYS_FILE"); file != "" {
+		if rawKeys != "" {
+			log.Fatal("Настройте только один источник ключей")
+		}
+		data, err := os.ReadFile(file)
+		if err != nil || len(data) == 0 {
+			log.Fatal("Не удалось прочитать файл ключей")
+		}
+		rawKeys = string(data)
+	}
+	keys, err := parseKeys(rawKeys)
+	if err != nil {
+		log.Fatal(err)
+	}
+	host := os.Getenv("APP_HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if mode := os.Getenv("CRONA_ENV"); mode != "" && mode != "development" && mode != "production" {
+		log.Fatal("Неизвестный CRONA_ENV")
+	}
+	if len(keys) == 0 && (!net.ParseIP(host).IsLoopback() || os.Getenv("CRONA_ENV") == "production") {
+		log.Fatal("Для внешнего доступа настройте CRONA_API_KEYS")
+	}
 	ctx := context.Background()
 
 	pool, err := database.Connect(ctx)
@@ -42,16 +61,25 @@ func main() {
 		port = "8080"
 	}
 
+	mux := authenticatedRouter(pool, keys)
+	if static := os.Getenv("CRONA_STATIC"); static != "" {
+		if info, err := os.Stat(filepath.Join(static, "index.html")); err != nil || !info.Mode().IsRegular() {
+			log.Fatal("Не найдена сборка интерфейса CRONA_STATIC")
+		}
+		mux.Handle("GET /", staticFiles(static))
+	}
 	srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      newRouter(pool),
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:              net.JoinHostPort(host, port),
+		Handler:           serviceHandler(mux, pool, keys),
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    32768,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      45 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
-		log.Printf("Сервер запущен на порту :%s", port)
+		log.Printf("Сервер запущен на %s", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Ошибка запуска сервера: %v", err)
 		}
@@ -63,7 +91,7 @@ func main() {
 
 	log.Println("Завершение работы сервера...")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -71,40 +99,4 @@ func main() {
 	}
 
 	log.Println("Сервер успешно остановлен")
-	_ = fmt.Sprintf
-}
-
-func newRouter(pool *pgxpool.Pool) *http.ServeMux {
-	businessRepo := repository.NewBusinessRepository(pool)
-	businessHandler := handlers.NewBusinessHandler(businessRepo)
-
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		if err := pool.Ping(r.Context()); err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(Response{Status: "error", Message: "База данных недоступна"})
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(Response{
-			Status:  "ok",
-			Message: "Crona Backend is running and Data Base is connected",
-		})
-	})
-
-	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
-
-	mux.HandleFunc("GET /api/businesses", businessHandler.GetAll)
-
-	salesHandler := handlers.NewSalesHandler(repository.NewSalesRepository(pool))
-	mux.HandleFunc("POST /api/businesses/{id}/receipts", salesHandler.RecordReceipt)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/daily", salesHandler.DailySales)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/menu", salesHandler.MenuPopularity)
-	mux.HandleFunc("POST /api/businesses/{id}/cashier-shifts", salesHandler.RecordCashierShift)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/cashier-workload", salesHandler.CashierWorkload)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/staffing-recommendations", salesHandler.StaffingRecommendations)
-	return mux
 }

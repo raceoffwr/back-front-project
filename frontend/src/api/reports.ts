@@ -1,61 +1,70 @@
+import { apiFetch } from './transport'
+import { z } from 'zod'
 import { parseResponse } from './response'
 
-export type SalesHour = { hour: number; receipt_count: number; revenue_kopecks: number }
-export type Sales = {
-  date: string; timezone: string; receipt_count: number; revenue_kopecks: number
-  peak_hour: number | null; hourly: SalesHour[]
+const n = z.number().int().nonnegative()
+const metric = z.number().nullable()
+const hour = n.max(23)
+const salesHour = z.object({hour, receipt_count: n, revenue_kopecks: n})
+const interval = z.object({ starts_at: z.iso.datetime({offset:true}), ends_at: z.iso.datetime({offset:true}), additional_cashiers: n })
+const staffingHour = z.object({
+  hour, planning_receipts:n.nullable(), recommended_cashiers:n.nullable(), scheduled_min_cashiers:n,
+  additional_cashiers:n.nullable(), is_peak:z.boolean(), reinforcement_intervals:z.array(interval).nullable(),
+})
+const operationHour = z.object({
+  hour, visitors:n.nullable(), receipts:n, services:n, over_target:n, matched_receipts:n,
+  mean_service_seconds:metric, p90_service_seconds:metric, mean_wait_seconds:metric, receipts_per_100_visitors:metric,
+})
+const workloadHour = z.object({hour,receipt_count:n,cashier_count:n,cashier_hours:z.number(),
+  receipts_per_cashier:metric,receipts_per_cashier_hour:metric})
+function hours<T extends z.ZodType<{hour:number}>>(row: T) {
+  return z.array(row).length(24).refine(rows => rows.every((r,i) => r.hour===i))
 }
-export type Interval = { starts_at: string; ends_at: string; additional_cashiers: number }
-export type StaffingHour = {
-  hour: number; planning_receipts: number | null; recommended_cashiers: number | null
-  scheduled_min_cashiers: number; additional_cashiers: number | null; is_peak: boolean
-  reinforcement_intervals: Interval[] | null
+const common = z.object({date:z.iso.date(), timezone:z.literal('Europe/Moscow')})
+const schemas = {
+  sales: common.extend({receipt_count:n, revenue_kopecks:n, peak_hour:hour.nullable(), hourly:hours(salesHour)}),
+  menu: common.extend({receipt_count:n,receipts_with_items:n,dishes:z.array(z.object({
+    product_id:z.string(), name:z.string(), units_sold:n, receipt_count:n,
+  }))}),
+  operations: common.extend({
+    visitors:n.nullable(), visitor_hours:n, visitor_peak_hours:z.array(hour), services:n, wait_samples:n,
+    mean_wait_seconds:metric, mean_service_seconds:metric, service_target_seconds:n, over_target:n,
+    findings:z.array(z.object({hour,code:z.string(),action:z.string()})), hourly:hours(operationHour),
+  }),
+  workload: common.extend({hourly:hours(workloadHour)}),
+  staffing: common.extend({hourly:hours(staffingHour)}),
+  purchasing: common.extend({
+    status:z.enum(['ready','partial','insufficient_history']),history_dates:z.array(z.string()),
+    incomplete_dates:z.array(z.string()), no_sales_dates:z.array(z.string()),
+    total_cost_kopecks:n.nullable(), missing_recipes:z.array(z.string()), missing_stock:z.array(z.string()),
+    unit_conflicts:z.array(z.string()), ingredients:z.array(z.object({
+      ingredient_id:z.string(), name:z.string(), unit:z.enum(['pcs','g','ml']), required:n, on_hand:n,
+      reserve:n, deficit:n, pack_size:n, packs:n, cost_kopecks:n.nullable(),
+    })),
+    products:z.array(z.object({product_id:z.string(),name:z.string(),portions:n,model:z.string(),validation_mae_portions:metric})),
+  }),
+  metrics: common.extend({metrics:z.array(z.object({
+    source_id:z.string(), metric:z.string(),unit:z.string(),samples:n, mean:z.number(),min:z.number(),max:z.number(),
+    baseline_mean:metric, baseline_days:n, anomaly:z.enum(['insufficient_history','high','low','normal']),
+  }))}),
 }
-export type Staffing = { date: string; timezone: string; hourly: StaffingHour[] }
-export type ReportTab = 'sales' | 'staffing'
-export type Report = { tab: 'sales'; data: Sales } | { tab: 'staffing'; data: Staffing }
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}
-
-function count(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-}
-
-function optionalCount(value: unknown): value is number | null {
-  return value === null || count(value)
-}
-
-function interval(value: unknown): value is Interval {
-  return record(value) && count(value.additional_cashiers)
-    && typeof value.starts_at === 'string' && Number.isFinite(Date.parse(value.starts_at))
-    && typeof value.ends_at === 'string' && Number.isFinite(Date.parse(value.ends_at))
-}
-
-function isStaffingHour(h: unknown): h is StaffingHour {
-  return record(h) && count(h.hour) && optionalCount(h.planning_receipts)
-    && optionalCount(h.recommended_cashiers) && count(h.scheduled_min_cashiers)
-    && optionalCount(h.additional_cashiers) && typeof h.is_peak === 'boolean'
-    && (h.reinforcement_intervals === null || (Array.isArray(h.reinforcement_intervals) && h.reinforcement_intervals.every(interval)))
-}
+export const tabs = {
+  sales:['Продажи','daily'], menu:['Меню','menu'], operations:['Обслуживание','operations'],
+  workload:['Нагрузка','cashier-workload'], staffing:['План смены','staffing-recommendations'],
+  purchasing:['Закупки','purchasing'],metrics:['Показатели','metrics'],
+} as const
+export type ReportTab = keyof typeof schemas
+export type Reports = { [K in ReportTab]: z.infer<typeof schemas[K]> }
+export type Sales = Reports['sales']
+export type Staffing = Reports['staffing']
+export type Report = { [K in ReportTab]: {tab:K; data: Reports[K]} }[ReportTab]
 
 export async function getReport(id: string, date: string, tab: ReportTab, signal: AbortSignal): Promise<Report> {
-  const route = tab === 'sales' ? 'daily' : 'staffing-recommendations'
-  const response = await fetch(`/api/businesses/${encodeURIComponent(id)}/analytics/${route}?date=${encodeURIComponent(date)}`, { signal })
-  const data = await parseResponse(response)
-  if (!record(data) || data.date !== date || data.timezone !== 'Europe/Moscow' ||
-      !Array.isArray(data.hourly) || data.hourly.length !== 24 ||
-      !data.hourly.every((row, i) => row?.hour === i)) {
-    throw new Error('Сервер вернул неполный почасовой отчёт.')
+  const path = `/api/businesses/${encodeURIComponent(id)}/analytics/${tabs[tab][1]}?date=${encodeURIComponent(date)}`
+  const result = schemas[tab].safeParse(await parseResponse(await apiFetch(path, {signal})))
+  if (!result.success || result.data.date !== date) {
+    throw new Error('Получен неполный отчёт или данные за другую дату. Проверьте версию сервера.')
   }
-  const { hourly, timezone } = data
-  if (tab === 'sales' && count(data.receipt_count) && count(data.revenue_kopecks) &&
-      optionalCount(data.peak_hour) && hourly.every(h => count(h.receipt_count) && count(h.revenue_kopecks))) {
-    return { tab, data: { date, timezone, receipt_count: data.receipt_count, revenue_kopecks: data.revenue_kopecks, peak_hour: data.peak_hour, hourly } }
-  }
-  if (tab === 'staffing' && hourly.every(isStaffingHour)) {
-    return { tab, data: { date, timezone, hourly } }
-  }
-  throw new Error('Формат отчёта отличается от ожидаемого. Проверьте версию бэкенда.')
+  // The same discriminant selects the validator and the renderer.
+  return { tab, data:result.data } as Report
 }

@@ -31,7 +31,7 @@ export default function BusinessForm({ onCreate, isSaving, error }: BusinessForm
       <div className="panel-heading">
         <span className="eyebrow">НОВАЯ ЗАПИСЬ</span>
         <h2 id="create-title">Добавить компанию</h2>
-        <p>Начните с названия: запись появится в реестре после сохранения на сервере.</p>
+        <p>Введите название, чтобы завести отдельные отчёты компании.</p>
       </div>
       <form onSubmit={handleSubmit} noValidate>
         <label htmlFor="business-name">Название компании</label>
@@ -50,7 +50,7 @@ export default function BusinessForm({ onCreate, isSaving, error }: BusinessForm
           />
           <button type="submit" disabled={isSaving}>
             {isSaving ? 'Сохраняем…' : 'Добавить'}
-            {!isSaving && <span aria-hidden="true">↗</span>}
+
           </button>
         </div>
         {(localError || error) && <p className="form-error" id="form-error" role="alert">{localError || error}</p>}

@@ -1,0 +1,18 @@
+import { connect } from './engine.js'
+
+async function load(name) {
+  const response = await fetch(new URL('./'+name+'.bin',import.meta.url))
+  if (!response.ok || !response.body) throw Error('Asset not available')
+  return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+
+let queue = connect(load)
+self.onmessage = event => {
+  const {id,path,method,type,body} = event.data
+  queue = queue.then(async request=>{
+    const response=await request(path,method,type,body)
+    self.postMessage({id,...response})
+    return request
+  })
+}
+self.onunhandledrejection = () => self.postMessage({failed:true})
