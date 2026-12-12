@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -28,6 +28,17 @@ func main() {
 		log.Println("Файл .env не найден, используем системные переменные")
 	}
 
+	keys, err := parseKeys(os.Getenv("CRONA_API_KEYS"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	host := os.Getenv("APP_HOST")
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if len(keys) == 0 && !net.ParseIP(host).IsLoopback() {
+		log.Fatal("Для внешнего доступа настройте CRONA_API_KEYS")
+	}
 	ctx := context.Background()
 
 	pool, err := database.Connect(ctx)
@@ -43,15 +54,15 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:         ":" + port,
-		Handler:      newRouter(pool),
+		Addr:         net.JoinHostPort(host, port),
+		Handler:      authenticatedRouter(pool, keys),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 
 	go func() {
-		log.Printf("Сервер запущен на порту :%s", port)
+		log.Printf("Сервер запущен на %s", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("Ошибка запуска сервера: %v", err)
 		}
@@ -71,23 +82,26 @@ func main() {
 	}
 
 	log.Println("Сервер успешно остановлен")
-	_ = fmt.Sprintf
 }
 
 func newRouter(pool *pgxpool.Pool) *http.ServeMux {
+	return authenticatedRouter(pool, nil)
+}
+
+func authenticatedRouter(pool *pgxpool.Pool, keys accessKeys) *http.ServeMux {
 	businessRepo := repository.NewBusinessRepository(pool)
 	businessHandler := handlers.NewBusinessHandler(businessRepo)
 
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
 		if err := pool.Ping(r.Context()); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(Response{Status: "error", Message: "База данных недоступна"})
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(Response{
 			Status:  "ok",
@@ -95,16 +109,23 @@ func newRouter(pool *pgxpool.Pool) *http.ServeMux {
 		})
 	})
 
-	mux.HandleFunc("POST /api/businesses", businessHandler.Create)
+	register := func(pattern string, handler http.HandlerFunc) {
+		mux.HandleFunc(pattern, keys.protect(handler))
+	}
+	register("POST /api/businesses", businessHandler.Create)
 
-	mux.HandleFunc("GET /api/businesses", businessHandler.GetAll)
+	register("GET /api/businesses", businessHandler.GetAll)
 
 	salesHandler := handlers.NewSalesHandler(repository.NewSalesRepository(pool))
-	mux.HandleFunc("POST /api/businesses/{id}/receipts", salesHandler.RecordReceipt)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/daily", salesHandler.DailySales)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/menu", salesHandler.MenuPopularity)
-	mux.HandleFunc("POST /api/businesses/{id}/cashier-shifts", salesHandler.RecordCashierShift)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/cashier-workload", salesHandler.CashierWorkload)
-	mux.HandleFunc("GET /api/businesses/{id}/analytics/staffing-recommendations", salesHandler.StaffingRecommendations)
+	register("POST /api/businesses/{id}/receipts", salesHandler.RecordReceipt)
+	register("GET /api/businesses/{id}/analytics/daily", salesHandler.DailySales)
+	register("GET /api/businesses/{id}/analytics/menu", salesHandler.MenuPopularity)
+	register("POST /api/businesses/{id}/cashier-shifts", salesHandler.RecordCashierShift)
+	register("GET /api/businesses/{id}/analytics/cashier-workload", salesHandler.CashierWorkload)
+	register("GET /api/businesses/{id}/analytics/staffing-recommendations", salesHandler.StaffingRecommendations)
+	register("POST /api/businesses/{id}/imports/{kind}", salesHandler.Import)
+	register("GET /api/businesses/{id}/analytics/operations", salesHandler.Operations)
+	register("GET /api/businesses/{id}/analytics/metrics", salesHandler.Metrics)
+	register("GET /api/businesses/{id}/analytics/purchasing", salesHandler.Purchasing)
 	return mux
 }

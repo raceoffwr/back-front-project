@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -43,16 +44,7 @@ func (h *SalesHandler) RecordReceipt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Ожидается один JSON-объект чека с корректными полями", http.StatusBadRequest)
 		return
 	}
-	if strings.TrimSpace(receipt.ExternalID) == "" || len(receipt.ExternalID) > 128 || strings.ContainsRune(receipt.ExternalID, 0) {
-		http.Error(w, "external_id должен содержать идентификатор чека длиной до 128 байт", http.StatusBadRequest)
-		return
-	}
-	receipt.SoldAt = receipt.SoldAt.UTC().Truncate(time.Microsecond)
-	if receipt.SoldAt.IsZero() || receipt.SoldAt.Year() < 1 || receipt.SoldAt.Year() > 9999 || receipt.AmountKopecks <= 0 {
-		http.Error(w, "Укажите sold_at в RFC 3339 и положительную сумму в копейках", http.StatusBadRequest)
-		return
-	}
-	if err := prepareReceiptItems(receipt.Items); err != nil {
+	if err := prepareReceipt(&receipt); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -69,20 +61,17 @@ func (h *SalesHandler) RecordReceipt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SalesHandler) DailySales(w http.ResponseWriter, r *http.Request) {
-	if !validBusinessID(w, r) {
-		return
+	serveReport(w, r, h.repo.DailySales)
+}
+
+func prepareReceipt(receipt *models.Receipt) error {
+	if !validText(receipt.ExternalID, 128) {
+		return errors.New("Укажите внешний идентификатор чека длиной до 128 байт")
 	}
-	date, ok := reportDate(w, r)
-	if !ok {
-		return
+	if !normalizeTime(&receipt.SoldAt) || receipt.AmountKopecks <= 0 {
+		return errors.New("Укажите sold_at в RFC 3339 и положительную сумму в копейках")
 	}
-	report, err := h.repo.DailySales(r.Context(), r.PathValue("id"), date)
-	if err != nil {
-		writeSalesError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(report)
+	return prepareReceiptItems(receipt.Items)
 }
 
 func prepareReceiptItems(items []models.ReceiptItem) error {
@@ -120,29 +109,19 @@ func reportDate(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 func (h *SalesHandler) MenuPopularity(w http.ResponseWriter, r *http.Request) {
-	if !validBusinessID(w, r) {
-		return
-	}
-	date, ok := reportDate(w, r)
-	if !ok {
-		return
-	}
-	report, err := h.repo.MenuPopularity(r.Context(), r.PathValue("id"), date)
-	if err != nil {
-		writeSalesError(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(report)
+	serveReport(w, r, h.repo.MenuPopularity)
 }
 
 func writeSalesError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrBusinessNotFound):
 		http.Error(w, err.Error(), http.StatusNotFound)
+	case errors.Is(err, repository.ErrPurchaseOverflow):
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	case errors.Is(err, repository.ErrReceiptConflict), errors.Is(err, repository.ErrShiftConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	default:
+		log.Printf("Ошибка при работе с данными компании: %v", err)
 		http.Error(w, "Ошибка работы с базой данных", http.StatusInternalServerError)
 	}
 }
