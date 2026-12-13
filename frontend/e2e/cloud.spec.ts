@@ -94,6 +94,8 @@ test('Регистрация, роли двух пользователей, со
   await expect(other.getByRole('heading',{name})).toBeVisible()
   await other.goto(details)
   await expect(other.locator('.report-stats')).toContainText('290',{timeout:30000})
+  await expect(other.locator('.sales-stats div').filter({hasText:'Средний чек'})).toContainText('290')
+  await expect(other.locator('.sales-change')).toHaveCount(0)
   await other.getByRole('button',{name:'Меню',exact:true}).click()
   await expect(other.getByText('Латте',{exact:true})).toBeVisible()
   expect(await other.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
