@@ -7,9 +7,9 @@ const dist = resolve(root, '../frontend/dist')
 if (!process.argv[2]) throw Error('Укажите каталог исходников Crona на Sites.')
 const site = resolve(process.argv[2])
 const config = JSON.parse(readFileSync(join(site,'.openai/hosting.json'),'utf8'))
-if (!config.project_id || config.d1 !== 'DB' || config.static ||
+if (!config.project_id || config.d1 !== 'DB' || config.r2 !== 'BACKUPS' || config.static ||
     !existsSync(join(site,'scripts/vite/sites-vite-plugin.ts'))) {
-  throw Error('Нужен проект Sites с Vinext и привязкой D1 с именем DB.')
+  throw Error('Нужен проект Sites с Vinext, D1 (DB) и R2 (BACKUPS).')
 }
 
 const html = readFileSync(join(dist,'index.html'),'utf8')
@@ -39,4 +39,5 @@ for (const name of ['assets','live']) sync(join(dist,name),join(site,'public',na
 for (const name of ['demo.json','crona-logo.png','example-receipt.json'])
   copyFileSync(join(dist,name),join(site,'public',name))
 copyFileSync(join(dist,'index.html'),join(site,'shell.html'))
+copyFileSync(join(root,'BACKUP.md'),join(site,'BACKUP.md'))
 console.log('Исходники и статические файлы скопированы. Выполните сборку Sites и проверьте её перед публикацией.')

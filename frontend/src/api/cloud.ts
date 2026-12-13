@@ -45,6 +45,14 @@ export async function identity(register = false): Promise<Identity | null> {
   return await parseResponse(response) as Identity
 }
 
+export async function teamRequest<T>(path:string, data?:object, signal?:AbortSignal):Promise<T> {
+  const res=await remote(path,data
+    ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}
+    : {signal})
+  if ([403,404,409].includes(res.status)) window.dispatchEvent(new Event('crona-access-change'))
+  return await parseResponse(res) as T
+}
+
 async function report(path:string, options:RequestInit, owner:string):Promise<Response> {
   const checkSession = () => {
     if (!account || owner!==account) throw new Error('Войдите в кабинет заново.')
@@ -56,7 +64,13 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
   const [,id,section] = match
   const root = 'businesses/'+id+'/imports'
   const meta = await remote(root,{signal:options.signal})
-  if (!meta.ok) return meta
+  if (!meta.ok) {
+    if (meta.status===403 || meta.status===404) {
+      discard()
+      window.dispatchEvent(new Event('crona-access-change'))
+    }
+    return meta
+  }
   const {business,imports} = await meta.json() as Journal
   checkSession()
   const write = options.method === 'POST'
@@ -91,6 +105,7 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
     headers.set('X-Crona-Inserted',String(inserted))
     headers.set('X-Crona-Version',String(applied))
     const saved = await remote(path.slice('/api/'.length),{...options,headers})
+    if ([403,404].includes(saved.status)) window.dispatchEvent(new Event('crona-access-change'))
     const confirmation = await parseResponse(saved) as {version:number}
     checkSession()
     if (confirmation.version !== applied+1) throw new Error('Проверьте сохранение файла в истории.')

@@ -1,3 +1,5 @@
+import {teamAPI} from './team.mjs'
+
 // The only identity input is the principal resolved by Sites on the server.
 // A browser-supplied account ID is a stale-tab guard, never a credential.
 const kinds = new Set(['receipts', 'cashier-shifts', 'visitors', 'service', 'recipes', 'stock', 'metrics'])
@@ -9,6 +11,8 @@ const fail = (status, error) => json({error}, status)
 const missing = () => fail(404, 'Запись не найдена в этом кабинете.')
 const conflict = () => fail(409, 'Данные уже изменились. Обновите страницу и повторите действие.')
 const invalid = () => fail(400, 'Проверьте параметры запроса и содержимое файла.')
+const mayRead = `(b.account_id=? OR EXISTS
+  (SELECT 1 FROM crona_team t WHERE t.business_id=b.id AND t.account_id=?))`
 
 async function readText(request, limit) {
   if (!request.body || Number(request.headers.get('Content-Length')) > limit) return null
@@ -51,6 +55,8 @@ function fragments(text) {
 }
 
 async function append(request, db, owner, business, kind, now) {
+  if (business.role!=='owner' && business.role!=='editor')
+    return fail(403,'Для загрузки данных нужна роль редактора или владельца.')
   const format = request.headers.get('Content-Type')?.split(';')[0]
   const received = Number(request.headers.get('X-Crona-Received'))
   const inserted = Number(request.headers.get('X-Crona-Inserted'))
@@ -66,11 +72,12 @@ async function append(request, db, owner, business, kind, now) {
   const statements = [db.prepare(`INSERT INTO crona_imports
     (id,business_id,position,kind,format,bytes,received,inserted,imported_at)
     SELECT ?,b.id,?,?,?,?,?,?,? FROM crona_businesses b
-    WHERE b.id=? AND b.account_id=?
+    WHERE b.id=? AND (b.account_id=? OR EXISTS
+      (SELECT 1 FROM crona_team t WHERE t.business_id=b.id AND t.account_id=? AND t.role='editor'))
     AND (SELECT count(*) FROM crona_imports WHERE business_id=b.id)=?
     AND (SELECT coalesce(sum(bytes),0) FROM crona_imports WHERE business_id=b.id)+?<=33554432
     AND ?<500`).bind(id, base+1, kind, format, file.size, received, inserted, now,
-      business.id, owner, base, file.size, base)]
+      business.id, owner, owner, base, file.size, base)]
   for (const [part, data] of fragments(file.text).entries()) {
     statements.push(db.prepare(`INSERT INTO crona_parts (import_id,part,content)
       SELECT id,?,? FROM crona_imports WHERE id=? AND business_id=?`).bind(part,data,id,business.id))
@@ -104,10 +111,13 @@ export async function cloudAPI(request, db, principal) {
   if (!account || headers.get('X-Crona-Account') !== account.id)
     return fail(401, 'Кабинет изменился. Войдите снова.')
   const owner = account.id
+  if (path.startsWith('invitations') || path.includes('/team'))
+    return teamAPI({path,method,request,db,principal,owner,now,json,fail,invalid,missing,readText})
   if (path === 'businesses' && method === 'GET') {
-    const list = await db.prepare(`SELECT id,name,created_at,
-      coalesce((SELECT imported_at FROM crona_imports WHERE business_id=b.id ORDER BY position DESC LIMIT 1),created_at) updated_at
-      FROM crona_businesses b WHERE account_id=? ORDER BY created_at DESC`).bind(owner).all()
+    const list = await db.prepare(`SELECT b.id,b.name,b.created_at,CASE WHEN b.account_id=? THEN 'owner' ELSE t.role END role,
+      coalesce((SELECT imported_at FROM crona_imports WHERE business_id=b.id ORDER BY position DESC LIMIT 1),b.created_at) updated_at
+      FROM crona_businesses b LEFT JOIN crona_team t ON t.business_id=b.id AND t.account_id=?
+      WHERE b.account_id=? OR t.id IS NOT NULL ORDER BY b.created_at DESC`).bind(owner,owner,owner).all()
     return json(list.results)
   }
   if (path === 'businesses' && method === 'POST') {
@@ -120,27 +130,29 @@ export async function cloudAPI(request, db, principal) {
       SELECT ?,?,?,? WHERE (SELECT count(*) FROM crona_businesses WHERE account_id=?)<20
       ON CONFLICT(account_id,name) DO NOTHING`).bind(id,owner,name,now,owner).run()
     if (!saved.meta.changes) return fail(409, 'Проверьте название. Оно должно быть уникальным. В кабинете может быть до 20 компаний.')
-    return json({id,name,created_at:now,updated_at:now},201)
+    return json({id,name,role:'owner',created_at:now,updated_at:now},201)
   }
 
   const match = /^businesses\/([a-f0-9-]{36})\/imports(?:\/([a-z0-9-]+))?$/.exec(path)
   if (!match) return missing()
   const [,id, sub] = match
-  const business = await db.prepare(`SELECT b.id,b.name,b.created_at, count(i.id) version, coalesce(sum(i.bytes),0) used
+  const business = await db.prepare(`SELECT b.id,b.name,b.created_at, count(i.id) version, coalesce(sum(i.bytes),0) used,
+    CASE WHEN b.account_id=? THEN 'owner' ELSE t.role END role
     FROM crona_businesses b LEFT JOIN crona_imports i ON b.id=i.business_id
-    WHERE b.id=? AND b.account_id=? GROUP BY b.id`).bind(id,owner).first()
+    LEFT JOIN crona_team t ON t.business_id=b.id AND t.account_id=?
+    WHERE b.id=? AND (b.account_id=? OR t.id IS NOT NULL) GROUP BY b.id`).bind(owner,owner,id,owner).first()
   if (!business) return missing()
   if (method === 'POST') return append(request, db, owner, business, sub, now)
   if (method !== 'GET') return missing()
   if (!sub) {
     const rows = await db.prepare(`SELECT i.id,position,kind,format,received,inserted,imported_at,bytes
       FROM crona_imports i JOIN crona_businesses b ON b.id=i.business_id
-      WHERE b.id=? AND b.account_id=? ORDER BY position`).bind(id,owner).all()
+      WHERE b.id=? AND ${mayRead} ORDER BY position`).bind(id,owner,owner).all()
     return json({business, imports:rows.results})
   }
   const chunks = await db.prepare(`SELECT p.content FROM crona_parts p
     JOIN crona_imports i ON i.id=p.import_id JOIN crona_businesses b ON b.id=i.business_id
-    WHERE b.account_id=? AND b.id=? AND i.id=? ORDER BY p.part`).bind(owner,id,sub).all()
+    WHERE ${mayRead} AND b.id=? AND i.id=? ORDER BY p.part`).bind(owner,owner,id,sub).all()
   if (!chunks.results.length) return missing()
   return new Response(chunks.results.map(row=>row.content).join(''),{
     headers:{...noStore, 'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment'}
