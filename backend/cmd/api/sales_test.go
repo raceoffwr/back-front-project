@@ -155,3 +155,52 @@ func TestDailySalesWithPostgres(t *testing.T) {
 	check("GET", missing+daily, "", 404)
 	check("POST", missing+"/receipts", first, 404)
 }
+
+func TestSalesWeekComparisonWithPostgres(t *testing.T) {
+	router, cafe, other := salesFixture(t)
+	report := func(date string) models.DailySales {
+		t.Helper()
+		w := request(router, "GET", cafe+"/analytics/daily?date="+date, "")
+		var data models.DailySales
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+			t.Fatalf("report: %d %s", w.Code, w.Body)
+		}
+		return data
+	}
+	add := func(company, id, when string, amount int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"external_id":%q,"sold_at":%q,"amount_kopecks":%d}`, id, when, amount)
+		if w := request(router, "POST", company+"/receipts", body); w.Code != 201 {
+			t.Fatalf("receipt: %d %s", w.Code, w.Body)
+		}
+	}
+	const selected = "2027-01-04"
+	add(other, "outside", "2026-12-28T15:00:00+03:00", 50000)
+	add(cafe, "before", "2026-12-27T20:59:59Z", 50000)
+	add(cafe, "after", "2026-12-28T21:00:00Z", 50000)
+	empty := report(selected)
+	if empty.PreviousWeek != nil || empty.AverageReceiptKopecks != nil {
+		t.Fatalf("missing sales: %+v", empty)
+	}
+	add(cafe, "week-start", "2026-12-27T21:00:00Z", 100)
+	add(cafe, "week-end", "2026-12-28T20:59:59Z", 101)
+	history := report(selected)
+	if history.ReceiptCount != 0 || history.PreviousWeek == nil {
+		t.Fatal("history changed selected day or disappeared")
+	}
+	add(cafe, "t1", "2027-01-04T13:00:00+03:00", 149)
+	add(cafe, "t2", "2027-01-04T13:01:00+03:00", 151)
+	add(cafe, "t3", "2027-01-04T13:02:00+03:00", 151)
+	data := report(selected)
+	if data.AverageReceiptKopecks == nil || *data.AverageReceiptKopecks != 150 ||
+		data.RevenueKopecks != 451 || data.ReceiptCount != 3 || data.PeakHour == nil || *data.PeakHour != 13 {
+		t.Fatalf("current day: %+v", data)
+	}
+	prev := data.PreviousWeek
+	if prev == nil || prev.Date != "2026-12-28" || prev.ReceiptCount != 2 || prev.RevenueKopecks != 201 ||
+		prev.AverageReceiptKopecks == nil || *prev.AverageReceiptKopecks != 101 ||
+		prev.PeakHour == nil || *prev.PeakHour != 0 || len(prev.Hourly) != 24 ||
+		prev.Hourly[0].RevenueKopecks != 100 || prev.Hourly[23].RevenueKopecks != 101 || prev.Hourly[13].ReceiptCount != 0 {
+		t.Fatalf("previous week: %+v", prev)
+	}
+}

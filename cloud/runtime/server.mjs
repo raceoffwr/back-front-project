@@ -1,9 +1,10 @@
 import {createServer} from 'node:http'
-import {readFileSync, readdirSync, mkdirSync, existsSync, renameSync, unlinkSync} from 'node:fs'
+import {createReadStream, statSync, readdirSync, mkdirSync, existsSync, renameSync, unlinkSync} from 'node:fs'
 import {resolve, join, extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {backup, DatabaseSync} from 'node:sqlite'
 import {Readable} from 'node:stream'
+import {pipeline} from 'node:stream/promises'
 import {openDB} from './sqlite.mjs'
 import {dispatch} from '../app/auth.mjs'
 
@@ -28,7 +29,7 @@ function loadFiles(directory,prefix='/') {
     const name=prefix+entry.name
     const path=join(directory,entry.name)
     if (entry.isDirectory()) loadFiles(path,name+'/')
-    else if (entry.isFile() && !entry.name.startsWith('.')) assets.set(name,path)
+    else if (entry.isFile() && !entry.name.startsWith('.')) assets.set(name,{path,size:statSync(path).size})
   }
 }
 loadFiles(join(root,'frontend/dist'))
@@ -96,12 +97,15 @@ const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,
     }
     const file=assets.get(url.pathname)
     if (!file || !['HEAD','GET'].includes(req.method)) {res.writeHead(404).end();return}
-    const bytes=readFileSync(file)
-    res.writeHead(200,{'Content-Type':mime[extname(file)] || 'application/octet-stream',
-      'Content-Length':bytes.length,'Cache-Control':url.pathname.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-cache'})
-    res.end(req.method==='HEAD'?undefined:bytes)
+    res.writeHead(200,{'Content-Type':mime[extname(file.path)] || 'application/octet-stream',
+      'Content-Length':file.size,'Cache-Control':url.pathname.startsWith('/assets/')?'public, max-age=31536000, immutable':'no-cache'})
+    if (req.method==='HEAD') {res.end();return}
+    // Stream the multi-megabyte report engine with backpressure, even on a slow client.
+    await pipeline(createReadStream(file.path),res)
   } catch {
-    if (!res.headersSent) res.writeHead(500,{'Content-Type':'application/json'})
+    if (res.destroyed) return
+    if (res.headersSent) {res.destroy();return}
+    res.writeHead(500,{'Content-Type':'application/json'})
     res.end('{"error":"Не удалось выполнить запрос."}')
   }
 })
