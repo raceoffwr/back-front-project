@@ -21,8 +21,15 @@ function hours<T extends z.ZodType<{hour:number}>>(row: T) {
   return z.array(row).length(24).refine(rows => rows.every((r,i) => r.hour===i))
 }
 const common = z.object({date:z.iso.date(), timezone:z.literal('Europe/Moscow')})
+const salesDay = z.object({
+  date:z.iso.date(), receipt_count:n, revenue_kopecks:n, average_receipt_kopecks:n.nullable(),
+  peak_hour:hour.nullable(), hourly:hours(salesHour),
+})
 const schemas = {
-  sales: common.extend({receipt_count:n, revenue_kopecks:n, peak_hour:hour.nullable(), hourly:hours(salesHour)}),
+  sales: common.extend({...salesDay.shape, previous_week:salesDay.nullable()}).refine(day =>
+    !day.previous_week || (day.previous_week.receipt_count > 0 &&
+      Date.parse(day.date) - Date.parse(day.previous_week.date) === 7 * 86400000)),
+
   menu: common.extend({receipt_count:n,receipts_with_items:n,dishes:z.array(z.object({
     product_id:z.string(), name:z.string(), units_sold:n, receipt_count:n,
   }))}),
