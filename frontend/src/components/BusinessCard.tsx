@@ -1,4 +1,4 @@
-import type { Business } from '../api/businesses'
+import {roleNames, type Business} from '../api/businesses'
 
 type BusinessCardProps = { business: Business; index: number }
 
@@ -13,7 +13,8 @@ export default function BusinessCard({ business, index }: BusinessCardProps) {
   return (
     <article className="business-card">
       <div className="card-top">
-        <span className="card-number">{String(index + 1).padStart(2, '0')}</span>
+        {business.role ? <strong className="role-label">{roleNames[business.role]}</strong>
+          : <span className="card-number">{String(index + 1).padStart(2, '0')}</span>}
         <a className="report-link" href={`#businesses/${encodeURIComponent(business.id)}`} aria-label={`Открыть отчёты компании ${business.name}`}>Отчёты</a>
       </div>
       <h3>{business.name}</h3>

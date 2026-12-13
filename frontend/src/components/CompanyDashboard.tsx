@@ -1,5 +1,6 @@
-import { publicDemo, exampleDate, exampleId } from '../api/transport'
-import { useEffect, useRef, useState } from 'react'
+import { cabinet, publicDemo, exampleDate, exampleId } from '../api/transport'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import {roleNames, type BusinessRole} from '../api/businesses'
 import { getReport, tabs, type Report, type ReportTab } from '../api/reports'
 import { messageFromError } from '../api/response'
 import Analytics from './Analytics'
@@ -29,23 +30,26 @@ function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportT
   if (error) return <div className="notice error-notice" role="alert">{error}
     <button onClick={() => { setError(''); setAttempt(n => n + 1) }}>Повторить</button>
   </div>
-  if (!report) return <p className="empty-state" role="status">{publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
+  if (!report) return <p className="empty-state" role="status">{cabinet?'Загружаем данные и рассчитываем отчёт…':publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
   return <Analytics report={report}/>
 }
 
-type Tab = ReportTab | 'imports'
-export default function CompanyDashboard({ businessId, name, admin }: { businessId: string; name?: string; admin:boolean }) {
+const Team = lazy(()=>import('./Team'))
+type Tab = ReportTab | 'imports' | 'team'
+export default function CompanyDashboard({ businessId, name, admin, role }: { businessId: string; name?: string; admin:boolean; role?:BusinessRole }) {
   const example=publicDemo && businessId===exampleId
   const [date, setDate] = useState(() => {
     const date=new URLSearchParams(location.search).get('date')||''
     return validDate(date)?date:example?exampleDate:today()
   })
-  const [tab, setTab] = useState<Tab>('sales')
+  const [selected, setTab] = useState<Tab>('sales')
+  const mayImport=!cabinet || role==='owner' || role==='editor'
+  const tab = (selected==='imports' && !mayImport) || (selected==='team' && role!=='owner') ? 'sales' : selected
   const [version,setVersion]=useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
   useEffect(() => {
-    document.title = `${tab==='imports'?'Импорт':tabs[tab][0]} · ${name || 'Компания'} · CRONA`
+    document.title = `${tab==='team'?'Сотрудники':tab==='imports'?'Импорт':tabs[tab][0]} · ${name || 'Компания'} · CRONA`
     return () => { document.title = 'Компании · CRONA' }
   }, [name, tab])
   useEffect(()=>{
@@ -58,11 +62,19 @@ export default function CompanyDashboard({ businessId, name, admin }: { business
   return <main className="dashboard">
     <div className="dashboard-tools">
       {admin ? <a className="back-link" href="#businesses">Все компании</a> : <span className="eyebrow">Отчёты компании</span>}
-      <button className="sign-out" onClick={()=>setTab(tab==='imports'?'sales':'imports')}>{tab==='imports'?'К отчётам':'Импорт данных'}</button>
+      <div className="company-actions">
+        {role && <strong className="role-label">{roleNames[role]}</strong>}
+        {tab==='imports'||tab==='team'
+          ? <button className="sign-out" onClick={()=>setTab('sales')}>К отчётам</button>
+          : <>
+            {cabinet && role==='owner' && <button className="sign-out" onClick={()=>setTab('team')}>Сотрудники</button>}
+            {mayImport && <button className="sign-out" onClick={()=>setTab('imports')}>Импорт данных</button>}
+          </>}
+      </div>
     </div>
     <div className="dashboard-heading">
       <h1 ref={heading} tabIndex={-1}>{name || 'Отчёты компании'}</h1>
-      {tab!=='imports' && <div className="date-tools">
+      {tab!=='imports' && tab!=='team' && <div className="date-tools">
         <label className="report-date">Дата отчёта · Москва
           <input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} />
         </label>
@@ -72,7 +84,8 @@ export default function CompanyDashboard({ businessId, name, admin }: { business
         {!example && <button className="sign-out" aria-label="Обновить отчёт" onClick={()=>setVersion(n=>n+1)}>Обновить</button>}
       </div>}
     </div>
-    {tab==='imports' ? <ImportData id={businessId}/> : <>
+    {tab==='team' ? <Suspense fallback={<p>Загружаем сотрудников…</p>}><Team id={businessId}/></Suspense> :
+      tab==='imports' ? <ImportData id={businessId}/> : <>
       <div className="report-tabs" role="group" aria-label="Выбор отчёта">
         {(Object.keys(tabs) as ReportTab[]).map(t=>
           <button key={t} type="button" aria-pressed={tab===t} onClick={()=>setTab(t)}>{tabs[t][0]}</button>)}

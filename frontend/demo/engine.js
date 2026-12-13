@@ -3,7 +3,7 @@ import './wasm_exec.js'
 import { PGlite } from './pg/index.js'
 import { cafeId, generate } from './fixtures.mjs'
 
-export async function connect(load) {
+export async function connect(load, company) {
   const [goModule, pgliteWasmModule, initdbWasmModule, fs, schema] = await Promise.all([
     load('crona').then(WebAssembly.compile),
     load('pglite').then(WebAssembly.compile),
@@ -14,7 +14,7 @@ export async function connect(load) {
   const db = await PGlite.create({pgliteWasmModule, initdbWasmModule, fsBundle:new Blob([fs])})
   await db.exec(new TextDecoder().decode(schema))
   await db.query("INSERT INTO businesses(id,name,created_at,updated_at) VALUES ($1,$2,$3,$3)",
-    [cafeId,'Кафе у парка','2026-10-01T04:00:00Z'])
+    company ? [company.id,company.name,company.created_at] : [cafeId,'Кафе у парка','2026-10-01T04:00:00Z'])
   globalThis.cronaPostgres = bytes => db.execProtocolRawSync(bytes)
   const go = new globalThis.Go()
   const ready = new Promise(resolve=>{ globalThis.cronaReady=resolve })
@@ -26,6 +26,7 @@ export async function connect(load) {
       send(method,path,type,body,(status,text)=>resolve({status,text}))
     })])
   }
+  if (company) return request
   for (const [source,rows] of Object.entries(generate())) {
     const body = new TextEncoder().encode(JSON.stringify(rows))
     const result = await request(`/api/businesses/${cafeId}/imports/${source}`,'POST','application/json',body)

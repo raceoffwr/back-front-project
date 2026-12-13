@@ -1,3 +1,4 @@
+import type {Business} from './businesses'
 // Static examples are computed by this exact Go build. On the first change,
 // switch to the live in-memory database for the rest of the tab's lifetime.
 type Reply = {id:number; status:number; text:string; failed?:boolean}
@@ -10,7 +11,12 @@ let changed=false
 let stopped=false
 
 function runtimeError() {
-  return new Error('Не удалось запустить расчёты. Откройте демо в современном браузере с поддержкой WebAssembly и обновите страницу.')
+  return new Error('Не удалось запустить расчёты. Откройте Crona в современном браузере с поддержкой WebAssembly и обновите страницу.')
+}
+
+export function resetEngine() {
+  stopWorker()
+  changed = stopped = false
 }
 
 function stopWorker() {
@@ -40,10 +46,10 @@ function getWorker() {
   return worker
 }
 
-export async function previewRequest(path:string, options:RequestInit):Promise<Response> {
+export async function previewRequest(path:string, options:RequestInit, company?:Business):Promise<Response> {
   const method=options.method??'GET'
   options.signal?.throwIfAborted()
-  if (method==='GET' && !changed) {
+  if (!company && method==='GET' && !changed) {
     initial ??= fetch('/demo.json').then(res=>{
       if(!res.ok) throw new Error('Не удалось загрузить пример кафе.')
       return res.json()
@@ -61,6 +67,6 @@ export async function previewRequest(path:string, options:RequestInit):Promise<R
   return new Promise<Response>((resolve,reject)=>{
     const timer=window.setTimeout(stopWorker,90000)
     pending.set(id,{resolve,reject,timer})
-    engine.postMessage({id,path,method,type,body},[body.buffer])
+    engine.postMessage({id,path,method,type,body,company},[body.buffer])
   })
 }

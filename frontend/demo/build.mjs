@@ -13,7 +13,7 @@ execFileSync('go',['build','-trimpath','-tags','timetzdata','-ldflags=-s -w','-o
   {cwd:'../backend',env:{...process.env,GOOS:'js',GOARCH:'wasm'}})
 for(const name of ['engine.js','worker.js','fixtures.mjs']) fs.copyFileSync('demo/'+name,output+'/'+name)
 fs.copyFileSync(goRoot+'/lib/wasm/wasm_exec.js', output+'/wasm_exec.js')
-for(const name of fs.readdirSync(src).filter(f=>f.endsWith('.js'))) fs.copyFileSync(src+'/'+name,output+'/pg/'+name)
+for(const name of fs.readdirSync(src).filter(f=>/^[\w.-]+\.js$/.test(f))) fs.copyFileSync(src+'/'+name,output+'/pg/'+name)
 const schemaDir='../backend/migrations/'
 const schema=fs.readdirSync(schemaDir).filter(x=>x.endsWith('.up.sql')).sort().map(f=>fs.readFileSync(schemaDir+f,'utf8')).join('\n')
 const inputs={
