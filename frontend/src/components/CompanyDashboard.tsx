@@ -1,4 +1,4 @@
-import { publicDemo, exampleDate, exampleId } from '../api/transport'
+import { cabinet, publicDemo, exampleDate, exampleId } from '../api/transport'
 import { useEffect, useRef, useState } from 'react'
 import { getReport, tabs, type Report, type ReportTab } from '../api/reports'
 import { messageFromError } from '../api/response'
@@ -29,7 +29,7 @@ function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportT
   if (error) return <div className="notice error-notice" role="alert">{error}
     <button onClick={() => { setError(''); setAttempt(n => n + 1) }}>Повторить</button>
   </div>
-  if (!report) return <p className="empty-state" role="status">{publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
+  if (!report) return <p className="empty-state" role="status">{cabinet?'Загружаем данные и рассчитываем отчёт…':publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
   return <Analytics report={report}/>
 }
 

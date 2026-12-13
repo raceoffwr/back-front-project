@@ -1,5 +1,5 @@
-import { publicDemo, exampleId } from './api/transport'
-import { useCallback, useEffect, useState } from 'react'
+import { cabinet, hosted, publicDemo, exampleId } from './api/transport'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createBusiness, getBusinesses, type Business } from './api/businesses'
 import Access, { type Session } from './components/Access'
 import BusinessCard from './components/BusinessCard'
@@ -14,13 +14,19 @@ function reportIdFromHash() {
 }
 
 const latestBusinessIdKey = 'crona:last-created-business-id'
+const CloudAccess = lazy(()=>import('./components/CloudAccess'))
 
 export default function App() {
+  if (cabinet) return <Suspense fallback={<p className="empty-state">Открываем кабинет…</p>}>
+    <CloudAccess>{(email, account)=>
+      <Workspace key={account} email={email} session={{admin:true,secured:true}} logout={()=>{}}/>
+    }</CloudAccess>
+  </Suspense>
   if (publicDemo) return <Workspace session={{admin:true,secured:false}} logout={()=>{}}/>
   return <Access>{(session, logout) => <Workspace session={session} logout={logout} />}</Access>
 }
 
-function Workspace({session, logout}: {session:Session; logout:()=>void}) {
+function Workspace({session, logout, email}: {session:Session; logout:()=>void; email?:string}) {
   const [selectedId, setReportId] = useState(reportIdFromHash)
   const [businesses, setBusinesses] = useState<Business[]>([])
   // Only the example exists after a reload or when opening a shared URL.
@@ -50,7 +56,7 @@ function Workspace({session, logout}: {session:Session; logout:()=>void}) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [lastCreatedId, setLastCreatedId] = useState<string | null>(() => {
-    if (publicDemo) return null
+    if (publicDemo || cabinet) return null
     try { return localStorage.getItem(latestBusinessIdKey) } catch { return null }
   })
 
@@ -81,7 +87,7 @@ function Workspace({session, logout}: {session:Session; logout:()=>void}) {
       const business = await createBusiness(name)
       setBusinesses((current) => [business, ...current.filter((item) => item.id !== business.id)])
       setLoadError(null)
-      if (publicDemo) {
+      if (publicDemo || cabinet) {
         window.location.hash='businesses/'+business.id
         return
       }
@@ -102,16 +108,26 @@ function Workspace({session, logout}: {session:Session; logout:()=>void}) {
           <img src="/crona-logo.png" alt="" />
         </a>
         <span className="header-caption">ПЛАТФОРМА БИЗНЕС-АНАЛИТИКИ</span>
-        {publicDemo && <a className="demo-link" href={'#businesses/'+exampleId}>Демо кафе</a>}
-        {session.secured && <button className="sign-out" onClick={logout}>Выйти</button>}
+        {hosted && publicDemo ? <a className="primary account-link" href="/?account=1">Личный кабинет</a>
+          : publicDemo && <a className="demo-link" href={'#businesses/'+exampleId}>Демо кафе</a>}
+        {cabinet ? <nav className="account-nav"><a href="/">Демо</a>
+          <a className="sign-out" target="_top" href="/signout?return_to=%2F">Выйти</a>
+        </nav> : session.secured && <button className="sign-out" onClick={logout}>Выйти</button>}
         {!publicDemo && !session.secured && !reportId && <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>}
       </header>
 
       {publicDemo && <aside className="demo-info"><strong>Демонстрация</strong><span>Учебные данные. Изменения видны только в этой вкладке и исчезнут после перезагрузки.</span></aside>}
+      {cabinet && <aside className="demo-info"><strong>Личный кабинет</strong><span className="user-email">{email}</span></aside>}
       {reportId ? (
-        <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
+        cabinet && !businesses.some(b => b.id === reportId)
+          ? <main className="dashboard">{isLoading ? <p role="status">Загружаем компании…</p> :
+            <><p role="alert">{loadError || 'Компания не найдена в этом кабинете.'}</p><a className="back-link" href="#businesses">Все компании</a></>}</main>
+          : <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
       ) : <main id="top">
-        <section className="hero" aria-labelledby="hero-title">
+        {cabinet ? <section className="cabinet-intro">
+          <h1>Мои компании</h1>
+          <p>Добавьте компанию или откройте её отчёты. Компании и загруженные данные сохраняются в облаке.</p>
+        </section> : <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <div className="hero-kicker"><span className="status-dot" /> РЕЕСТР КОМПАНИЙ</div>
             <h1 id="hero-title">Бизнес-данные.<br /><em>Единая картина.</em></h1>
@@ -122,7 +138,7 @@ function Workspace({session, logout}: {session:Session; logout:()=>void}) {
 
             <span className="art-label art-label-bottom">CRONA © 2026</span>
           </div>
-        </section>
+        </section>}
 
         <BusinessForm onCreate={handleCreate} isSaving={isSaving} error={saveError} />
 

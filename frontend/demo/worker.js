@@ -6,9 +6,10 @@ async function load(name) {
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 }
 
-let queue = connect(load)
+let queue
 self.onmessage = event => {
   const {id,path,method,type,body} = event.data
+  queue ??= connect(load, event.data.company)
   queue = queue.then(async request=>{
     const response=await request(path,method,type,body)
     self.postMessage({id,...response})

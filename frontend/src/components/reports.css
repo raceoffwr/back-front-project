@@ -122,3 +122,23 @@
   .demo-info + .dashboard .dashboard-heading { margin:1rem 0; }
   .demo-dates button { padding:8px 7px; }
 }
+
+.cloud-gate .brand { display:block; }
+.cloud-gate p, .user-email { overflow-wrap:anywhere; }
+.cloud-gate .primary { display:block; width:100%; margin:1.75rem 0 1.25rem; text-align:center; }
+.cloud-gate nav, .account-nav { display:flex; gap:1.25rem; justify-content:space-between; align-items:center; font-size:.94rem; font-weight:600; }
+.cloud-gate nav a, .account-nav a:first-child { color:#295756; }
+.cloud-gate nav a:hover, .account-nav a:first-child:hover { text-decoration:underline; }
+.cabinet-intro { padding-top:clamp(2rem,4vw,4rem); }
+.cabinet-intro h1 { margin:0; font-size:clamp(2.45rem,5vw,4rem); letter-spacing:-.055em; }
+.cabinet-intro p { margin:1rem 0 0; line-height:1.55; color:#465f6e; }
+.cabinet-intro + .create-panel { margin:2rem 0 3rem; }
+@media (max-width:760px) {
+  .site-header:has(.account-link,.account-nav) .header-caption { display:none; }
+  .account-nav { gap:.75rem; }
+  .account-link { padding:.75rem; font-size:.9rem; }
+}
+@media (max-width:375px) {
+  .site-header:has(.account-link,.account-nav) .brand { width:114px; }
+  .site-header:has(.account-link,.account-nav) .brand img { width:114px; height:114px; }
+}
