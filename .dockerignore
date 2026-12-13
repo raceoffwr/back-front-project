@@ -1,0 +1,15 @@
+*
+!frontend
+!backend
+!cloud
+**/node_modules
+**/.git
+**/.env*
+**/dist
+**/*.sqlite*
+**/test-results
+**/playwright-report
+**/*.dump
+**/*.pem
+**/backups
+**/data
