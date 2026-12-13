@@ -1,4 +1,4 @@
-import { apiFetch, publicDemo } from '../api/transport'
+import { apiFetch, cabinet, publicDemo } from '../api/transport'
 import { useState, useEffect, type FormEvent } from 'react'
 import { z } from 'zod'
 import { messageFromError, parseResponse } from '../api/response'
@@ -46,7 +46,8 @@ export default function ImportData({id}:{id:string}) {
       const type=file.name.toLowerCase().endsWith('.csv')?'text/csv':'application/json'
       const result=await parseResponse(await apiFetch(url+'/'+kind,{method:'POST',headers:{'Content-Type':type,'X-Crona-Request':'1'},body:file}))
       const counts=z.object({inserted:z.number(),duplicates:z.number()}).parse(result)
-      setNotice(`${formats[kind][0]} · добавлено ${counts.inserted}, повторов ${counts.duplicates}.`)
+      const saved = cabinet && counts.inserted ? ' Сохранено в облаке.' : ''
+      setNotice(`${formats[kind][0]} · добавлено ${counts.inserted}, повторов ${counts.duplicates}.${saved}`)
       form.querySelector('input')!.value=''
       setRefresh(n=>n+1)
     } catch(e) {setError(messageFromError(e))}
@@ -59,6 +60,7 @@ export default function ImportData({id}:{id:string}) {
         Используйте учебные данные. Первый импорт запустит модуль расчётов в браузере. Изменения исчезнут после перезагрузки.
         {kind === 'receipts' && <> <a className="sample-receipt" download href="/example-receipt.json">Скачать пример чека за 7 декабря 2026 года</a></>}
       </p>}
+      {cabinet && <p className="report-note">Файлы сохраняются в облаке этой компании. Лимит — 32 МиБ и 500 загрузок на компанию. Удалите из файлов персональные данные покупателей.</p>}
       <form className="import-form" onSubmit={submit}>
         <label>Тип данных<select value={kind} disabled={busy} onChange={e=>{setKind(e.target.value as Kind);setError('');setNotice('')}}>
           {Object.entries(formats).map(([k,[name]])=><option key={k} value={k}>{name}</option>)}
