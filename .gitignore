@@ -27,3 +27,7 @@ main
 __pycache__/
 *.dump
 /release/
+
+# Local state for the portable deployment
+/data/
+/backups/

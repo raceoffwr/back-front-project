@@ -2,7 +2,7 @@ import type {Business} from './businesses'
 import {previewRequest, resetEngine} from './preview'
 import {parseResponse} from './response'
 
-export type Identity = {account: string | null; email: string}
+export type Identity = {account: string; login: string}
 type Entry = {id:string; kind:string; position:number; format:string; inserted:number; received:number}
 type Journal = {business:Business; imports:Entry[]}
 let account = ''
@@ -33,14 +33,29 @@ async function remote(path: string, options: RequestInit = {}) {
   const response = await fetch('/api/cloud/' + path, {
     ...options, headers, cache:'no-store', credentials:'same-origin', redirect:'error',
   })
-  if (response.status === 401 && path !== 'account') {
+  if (response.status === 401 && !['account','login','register'].includes(path)) {
     window.dispatchEvent(new Event('crona-expired'))
   }
   return response
 }
 
-export async function identity(register = false): Promise<Identity | null> {
-  const response = await remote('account', {method:register?'POST':'GET'})
+export async function authenticate(login:string,password:string,register:boolean):Promise<Identity> {
+  const response = await remote(register?'register':'login',{
+    method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({login,password}),
+  })
+  if (!response.ok) {
+    const data=await response.json().catch(()=>({}))
+    throw new Error(data.error||'Ошибка входа. Повторите попытку.')
+  }
+  return response.json()
+}
+
+export async function signOut() {
+  await parseResponse(await remote('logout',{method:'POST'}))
+}
+
+export async function identity(): Promise<Identity | null> {
+  const response = await remote('account')
   if (response.status===401) return null
   return await parseResponse(response) as Identity
 }

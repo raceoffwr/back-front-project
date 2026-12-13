@@ -124,7 +124,7 @@
 }
 
 .cloud-gate .brand { display:block; }
-.cloud-gate p, .user-email { overflow-wrap:anywhere; }
+.cloud-gate p, .user-login { overflow-wrap:anywhere; }
 .cloud-gate .primary { display:block; width:100%; margin:1.75rem 0 1.25rem; text-align:center; }
 .cloud-gate nav, .account-nav { display:flex; gap:1.25rem; justify-content:space-between; align-items:center; font-size:.94rem; font-weight:600; }
 .cloud-gate nav a, .account-nav a:first-child { color:#295756; }
@@ -166,3 +166,11 @@
   .company-actions { gap:8px; }
   .company-actions .sign-out { padding:9px; }
 }
+
+.cloud-gate form { margin:1.5rem 0 1.25rem; gap:1.15rem; }
+.cloud-gate form .primary { margin:.25rem 0 0; }
+.cloud-gate nav { flex-wrap:wrap; gap:.9rem; }
+.cloud-gate .switch-access { background:none; padding:0; color:#295756; border:0; font-weight:600; }
+.cloud-gate .switch-access:hover { text-decoration:underline; }
+.cloud-gate .form-help { margin-top:-.6rem; font-size:.875rem; line-height:1.45; color:#465f6e; }
+.cloud-gate .notice { margin:0; color:#803b30; }

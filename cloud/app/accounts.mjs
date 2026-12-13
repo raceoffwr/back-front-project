@@ -1,6 +1,6 @@
 import {teamAPI} from './team.mjs'
 
-// The only identity input is the principal resolved by Sites on the server.
+// The only identity input is the principal resolved by the server session.
 // A browser-supplied account ID is a stale-tab guard, never a credential.
 const kinds = new Set(['receipts', 'cashier-shifts', 'visitors', 'service', 'recipes', 'stock', 'metrics'])
 const maxBytes = 8 * 1024 * 1024
@@ -14,7 +14,7 @@ const invalid = () => fail(400, 'Проверьте параметры запр�
 const mayRead = `(b.account_id=? OR EXISTS
   (SELECT 1 FROM crona_team t WHERE t.business_id=b.id AND t.account_id=?))`
 
-async function readText(request, limit) {
+export async function readText(request, limit) {
   if (!request.body || Number(request.headers.get('Content-Length')) > limit) return null
   const stream = request.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -95,19 +95,15 @@ export async function cloudAPI(request, db, principal) {
   const url = new URL(request.url)
   const path = url.pathname.slice('/api/cloud/'.length)
   const {method, headers} = request
-  if (!principal?.userId || !principal.email) return fail(401, 'Войдите через ChatGPT.')
+  if (!principal?.userId || !principal.login) return fail(401, 'Войдите в Crona.')
   if (headers.get('X-Crona-Request') !== '1' ||
       (method !== 'GET' && headers.get('Origin') !== url.origin) ||
       (headers.has('Sec-Fetch-Site') && headers.get('Sec-Fetch-Site') !== 'same-origin'))
     return fail(403, 'Откройте кабинет на сайте Crona.')
   const now = new Date().toISOString()
-  if (path === 'account' && method === 'POST') {
-    await db.prepare('INSERT INTO crona_accounts (id,subject,created_at) VALUES (?,?,?) ON CONFLICT(subject) DO NOTHING')
-      .bind(crypto.randomUUID(),principal.userId,now).run()
-  }
   const account = await db.prepare('SELECT id FROM crona_accounts WHERE subject=?').bind(principal.userId).first()
-  if (path === 'account' && ['GET','POST'].includes(method))
-    return json({account:account?.id ?? null,email:principal.email})
+  if (path === 'account' && method==='GET' && account)
+    return json({account:account.id,login:principal.login})
   if (!account || headers.get('X-Crona-Account') !== account.id)
     return fail(401, 'Кабинет изменился. Войдите снова.')
   const owner = account.id
