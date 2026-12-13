@@ -19,15 +19,15 @@ const Invitations = lazy(()=>import('./components/Team').then(module=>({default:
 
 export default function App() {
   if (cabinet) return <Suspense fallback={<p className="empty-state">Открываем кабинет…</p>}>
-    <CloudAccess>{(email, account)=>
-      <Workspace key={account} email={email} session={{admin:true,secured:true}} logout={()=>{}}/>
+    <CloudAccess>{(login, account, logout)=>
+      <Workspace key={account} login={login} session={{admin:true,secured:true}} logout={logout}/>
     }</CloudAccess>
   </Suspense>
   if (publicDemo) return <Workspace session={{admin:true,secured:false}} logout={()=>{}}/>
   return <Access>{(session, logout) => <Workspace session={session} logout={logout} />}</Access>
 }
 
-function Workspace({session, logout, email}: {session:Session; logout:()=>void; email?:string}) {
+function Workspace({session, logout, login}: {session:Session; logout:()=>void; login?:string}) {
   const [selectedId, setReportId] = useState(reportIdFromHash)
   const [businesses, setBusinesses] = useState<Business[]>([])
   // Only the example exists after a reload or when opening a shared URL.
@@ -125,13 +125,13 @@ function Workspace({session, logout, email}: {session:Session; logout:()=>void; 
         {hosted && publicDemo ? <a className="primary account-link" href="/?account=1">Личный кабинет</a>
           : publicDemo && <a className="demo-link" href={'#businesses/'+exampleId}>Демо кафе</a>}
         {cabinet ? <nav className="account-nav"><a href="/">Демо</a>
-          <a className="sign-out" target="_top" href="/signout?return_to=%2F">Выйти</a>
+          <button className="sign-out" onClick={logout}>Выйти</button>
         </nav> : session.secured && <button className="sign-out" onClick={logout}>Выйти</button>}
         {!publicDemo && !session.secured && !reportId && <a className="header-link" href="#businesses">Смотреть список <span aria-hidden="true">↗</span></a>}
       </header>
 
       {publicDemo && <aside className="demo-info"><strong>Демонстрация</strong><span>Учебные данные. Изменения видны только в этой вкладке и исчезнут после перезагрузки.</span></aside>}
-      {cabinet && <aside className="demo-info"><strong>Личный кабинет</strong><span className="user-email">{email}</span></aside>}
+      {cabinet && <aside className="demo-info"><strong>Личный кабинет</strong><span className="user-login">{login}</span></aside>}
       {reportId ? (
         cabinet && !businesses.some(b => b.id === reportId)
           ? <main className="dashboard">{isLoading ? <p role="status">Загружаем компании…</p> :

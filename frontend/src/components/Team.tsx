@@ -4,7 +4,7 @@ import {roleNames} from '../api/businesses'
 import {messageFromError} from '../api/response'
 
 type Grant = {id:string; name:string; revision:number; role:'viewer'|'editor'}
-type Employee = Grant & {email:string; accepted_at:string|null}
+type Employee = Grant & {login:string; accepted_at:string|null}
 
 function useTeamList<T extends Grant>(path:string) {
   const [rows,setRows] = useState<T[]>()
@@ -73,7 +73,7 @@ export default function Team({id}:{id:string}) {
     setNotice('')
     if (await save('',values)) {
       form.reset()
-      setNotice('Приглашение создано. Попросите сотрудника войти в Crona с указанной почтой и принять его в кабинете.')
+      setNotice('Приглашение создано. Попросите сотрудника войти в Crona под указанным логином и принять его в кабинете.')
     }
   }
   async function change(row:Employee,role?:string) {
@@ -86,10 +86,10 @@ export default function Team({id}:{id:string}) {
   return <div className="staff">
     <section className="report-box">
       <h2>Пригласить сотрудника</h2>
-      <p>Укажите адрес аккаунта. Приглашение появится в личном кабинете Crona. Письмо на почту не отправляется.</p>
+      <p>Сотруднику нужно сначала зарегистрироваться в Crona. Приглашение появится в его кабинете.</p>
       <form className="staff-form" onSubmit={invite}>
         <label>Имя сотрудника<input name="name" required maxLength={100} placeholder="Анна Иванова"/></label>
-        <label>Электронная почта<input type="email" name="email" required maxLength={254} placeholder="anna@example.com"/></label>
+        <label>Логин сотрудника<input name="login" required minLength={3} maxLength={40} autoCapitalize="none" placeholder="anna_ivanova"/></label>
         <label>Роль<select name="role"><RoleOptions/></select></label>
         <button className="primary" disabled={busy}>Пригласить</button>
       </form>
@@ -102,7 +102,7 @@ export default function Team({id}:{id:string}) {
       {!rows && !alert && <p>Загружаем список…</p>}
       {rows?.length===0 && <p>Здесь появятся сотрудники и отправленные приглашения.</p>}
       {rows?.map(row=><div className="staff-row" key={row.id}>
-        <div><strong>{row.name}</strong><p>{row.email}</p><span className="role-label">{row.accepted_at?'Доступ открыт':'Ждёт ответа'}</span></div>
+        <div><strong>{row.name}</strong><p>{row.login}</p><span className="role-label">{row.accepted_at?'Доступ открыт':'Ждёт ответа'}</span></div>
         {confirm===row.id ? <div className="company-actions">
           <button className="sign-out" onClick={()=>setConfirm('')}>Назад</button>
           <button disabled={busy} className="sign-out revoke" onClick={()=>change(row)}>Подтвердить</button>

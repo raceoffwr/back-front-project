@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
+import {openDB} from './runtime/sqlite.mjs'
+import {dispatch} from './app/auth.mjs'
 import {cloudAPI} from './app/accounts.mjs'
 import {backupAPI,snapshotStep} from './app/backup.mjs'
 import {restore} from './restore.mjs'
@@ -12,37 +14,20 @@ import {join} from 'node:path'
 // A fresh, offline SQLite DB per test with the subset of D1 used by the Worker.
 // The browser suite separately exercises the real D1 binding in local Wrangler.
 function fixture() {
-  const sqlite = new DatabaseSync(':memory:')
-  sqlite.exec(readFileSync(new URL('./drizzle/0000_accounts.sql',import.meta.url),'utf8'))
-  sqlite.exec(readFileSync(new URL('./drizzle/0001_team.sql',import.meta.url),'utf8'))
-  const db = {
-    prepare(sql) {
-      const statement=sqlite.prepare(sql)
-      return {all:()=>({results:statement.all()}),bind:(...args)=>({
-        run:()=>({meta:statement.run(...args)}),
-        first:()=>statement.get(...args),
-        all:()=>({results:statement.all(...args)}),
-      })}
-    },
-    batch(statements) {
-      sqlite.exec('BEGIN')
-      try {
-        const results=statements.map(s=>s.run?s.run():s.all())
-        sqlite.exec('COMMIT')
-        return results
-      } catch (e) {sqlite.exec('ROLLBACK');throw e}
-    }
-  }
+  const {sqlite,db}=openDB(':memory:')
   const origin='https://crona.test'
   const call=(user,path,body,headers={})=>cloudAPI(new Request(origin+'/api/cloud/'+path,{
     method:body===undefined?'GET':'POST',body,headers:{
       'X-Crona-Request':'1',Origin:origin,'Content-Type':'application/json',
       'X-Crona-Account':user?.id ?? '',...headers,
     },
-  }), db, user ? {userId:user.subject,email:user.email ?? 'test@crona.test'}:null)
+  }), db, user ? {userId:user.subject,login:user.login}:null)
   async function register(subject) {
-    const {account:id}=await (await call({subject},'account','')).json()
-    return {subject,id}
+    const login='id_'+subject
+    const id=subject.padEnd(36,'0')
+    sqlite.prepare("INSERT OR IGNORE INTO crona_accounts VALUES (?,?,?)").run(id,subject,new Date().toISOString())
+    sqlite.prepare("INSERT OR IGNORE INTO crona_credentials VALUES (?,?,?,?,?)").run(login,id,'salt','test',600000)
+    return {subject,id,login}
   }
   async function create(user) {
     const response=await call(user,'businesses',JSON.stringify({name:'Кафе'}))
@@ -56,7 +41,7 @@ function fixture() {
 const headers={'X-Crona-Version':'0','X-Crona-Received':'1','X-Crona-Inserted':'1'}
 const file = readFileSync(new URL('../frontend/demo/example-receipt.json',import.meta.url),'utf8')
 
-test('Separate principals, including when display email matches',async()=>{
+test('Separate principals and stale account header',async()=>{
   const {call,register,create}=fixture()
   assert.equal((await call(null,'account','')).status,401)
   const a=await register('a'), b=await register('b')
@@ -105,15 +90,15 @@ test('Malformed and oversized requests leave an empty journal',async()=>{
   assert.equal((await call(a,'businesses','{"name":"Кафе"}')).status,409)
   assert.deepEqual((await (await call(a,root)).json()).imports,[])
 })
-test('Invitations bind to verified email, then account, roles and revocations are enforced',async()=>{
+test('Invitations bind to registered login, then account, roles and revocations are enforced',async()=>{
   const {call,create,register}=fixture()
   const owner=await register('manager')
-  const member={...await register('barista'),email:'Staff@example.org'}
-  const stranger={...await register('third'),email:'other@example.org'}
+  const member=await register('barista')
+  const stranger=await register('third')
   const root=await create(owner)
   const team=root.replace('/imports','/team')
   const action=(who,where,data)=>call(who,where,JSON.stringify(data))
-  const invite={email:member.email.toLowerCase(),name:'Анна',role:'viewer'}
+  const invite={login:member.login.toUpperCase(),name:'Анна',role:'viewer'}
   assert.equal((await action(owner,team,{...invite,role:'owner'})).status,400)
   assert.equal((await action(owner,team,invite)).status,201)
   assert.equal((await action(owner,team,invite)).status,409)
@@ -165,7 +150,8 @@ test('Snapshot requires an unexpired single-use D1 challenge. Restore checks dig
   const owner=await register('owner')
   const root=await create(owner)
   await call(owner,root+'/receipts',file,headers)
-  await call(owner,root.replace('/imports','/team'),JSON.stringify({name:'Anna',email:'anna@example.org',role:'editor'}))
+  await register('anna')
+  await call(owner,root.replace('/imports','/team'),JSON.stringify({name:'Anna',login:'id_anna',role:'editor'}))
   const r2=storage()
   const post=token=>backupAPI(new Request('https://crona.test/api/backup',{method:'POST',
     headers:{'X-Crona-Snapshot':token}}),db,r2)
@@ -182,7 +168,7 @@ test('Snapshot requires an unexpired single-use D1 challenge. Restore checks dig
   try {
     await restore(read,day,target,digest)
     const result=new DatabaseSync(target,{readOnly:true})
-    for (const table of ['crona_accounts','crona_businesses','crona_team','crona_imports','crona_parts']) {
+    for (const table of ['crona_accounts','crona_credentials','crona_businesses','crona_team','crona_imports','crona_parts']) {
       const sql='SELECT * FROM '+table
       assert.deepEqual(result.prepare(sql).all(),sqlite.prepare(sql).all())
     }
@@ -218,4 +204,74 @@ test('Bounded snapshots resume without mixing newer records, retain seven comple
   assert.equal([...r2.values.keys()].filter(k=>k.startsWith('crona-v1/index/')).length,7)
   assert.equal(r2.values.has('crona-v1/2026-11-01/records.json'),false)
   assert.equal(r2.values.get(sentinel),'untouched')
+})
+
+function sessionRequest(db,path,body,cookie='',origin='https://crona.test',algorithm='pbkdf2') {
+  return dispatch(new Request('https://crona.test/api/cloud/'+path,{
+    method:body===undefined?'GET':'POST',
+    headers:{'X-Crona-Request':'1',Origin:origin,Cookie:cookie,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  }),db,'local-test',algorithm)
+}
+
+test('Registration, origin checks, password verification, logout and expired tokens',async()=>{
+  const {db,sqlite}=fixture()
+  const input={login:'Cafe.Park',password:crypto.randomUUID()}
+  const ask=(...args)=>sessionRequest(db,...args)
+  assert.equal((await ask('register',input,'','https://other.test')).status,403)
+  assert.equal((await ask('register',{...input,password:'small'})).status,400)
+  const created=await ask('register',input)
+  assert.equal(created.status,201)
+  const user=await created.json()
+  assert.equal(user.login,'cafe.park')
+  const header=created.headers.get('set-cookie')
+  assert.match(header,/^__Host-crona-session=[a-f0-9]{64}; Path=\/; Max-Age=43200; Secure; HttpOnly; SameSite=Lax$/)
+  const cookie=header.split(';')[0]
+  assert.notEqual(sqlite.prepare('SELECT digest FROM crona_sessions').get().digest,cookie.split('=')[1])
+  const credentials=sqlite.prepare('SELECT * FROM crona_credentials').get()
+  assert.equal(credentials.iterations,600000)
+  assert.match(credentials.verifier,/^[a-f0-9]{64}$/)
+  assert.equal(JSON.stringify(credentials).includes(input.password),false)
+  assert.equal((await ask('register',{...input,login:user.login})).status,409)
+  assert.equal((await ask('login',{...input,password:crypto.randomUUID()})).status,401)
+  assert.deepEqual(await (await ask('account',undefined,cookie)).json(),user)
+  assert.equal((await ask('logout',{},cookie,'https://other.test')).status,403)
+  assert.equal((await ask('logout',{},cookie)).status,200)
+  assert.equal((await ask('account',undefined,cookie)).status,401)
+  const login=await ask('login',input)
+  assert.equal(login.status,200)
+  const next=login.headers.get('set-cookie').split(';')[0]
+  assert.notEqual(cookie,next)
+  sqlite.exec('UPDATE crona_sessions SET expires=0')
+  assert.equal((await ask('account',undefined,next)).status,401)
+  sqlite.exec('UPDATE crona_limits SET attempts=90')
+  assert.equal((await ask('login',input)).status,429)
+  sqlite.exec('UPDATE crona_limits SET expires=0')
+  assert.equal((await ask('login',input)).status,200)
+  sqlite.close()
+})
+
+test('A restored cloud backup starts on the standalone server and requires fresh login',async()=>{
+  const {db,sqlite}=fixture()
+  const input={login:'manager',password:crypto.randomUUID()}
+  const created=await sessionRequest(db,'register',input,'','https://crona.test','scrypt')
+  assert.equal(created.status,201)
+  assert.match(sqlite.prepare('SELECT verifier FROM crona_credentials').get().verifier,/^\$scrypt\$/)
+  const cookie=created.headers.get('set-cookie').split(';')[0]
+  const user=await created.json()
+  const r2=storage()
+  const {day,status,digest}=await snapshotStep(db,r2)
+  assert.equal(status,'verified')
+  const dir=mkdtempSync(join(tmpdir(),'crona-portable-'))
+  try {
+    const file=join(dir,'crona.sqlite')
+    await restore(key=>r2.values.get(key),day,file,digest)
+    const recovered=openDB(file)
+    try {
+      assert.equal((await sessionRequest(recovered.db,'account',undefined,cookie)).status,401)
+      const login=await sessionRequest(recovered.db,'login',input)
+      assert.equal(login.status,200)
+      assert.deepEqual(await login.json(),user)
+    } finally {recovered.sqlite.close()}
+  } finally {sqlite.close();rmSync(dir,{recursive:true,force:true})}
 })

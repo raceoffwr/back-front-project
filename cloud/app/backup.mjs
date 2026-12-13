@@ -1,6 +1,6 @@
 const prefix = 'crona-v1/'
 const keep = 7
-const metadata = ['crona_accounts','crona_businesses','crona_team','crona_imports']
+const metadata = ['crona_accounts','crona_credentials','crona_businesses','crona_team','crona_imports']
 const encoder = new TextEncoder()
 const moscowDay = time => new Date(time + 3*3600000).toISOString().slice(0,10)
 const reply = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
@@ -49,7 +49,7 @@ async function begin(db,bucket,folder,now) {
   const tables=Object.fromEntries(metadata.map((table,i)=>[table,snapshot[i].results]))
   const {n,last}=snapshot.at(-1).results[0]
   const root=await save(bucket,folder+'records.json',tables)
-  return {format:1,started:new Date(now).toISOString(),root,parts:n,last,cursor:0,written:0,files:[]}
+  return {format:2,started:new Date(now).toISOString(),root,parts:n,last,cursor:0,written:0,files:[]}
 }
 
 // One invocation does a bounded amount of work. Subsequent invocations

@@ -1,6 +1,6 @@
 // Offline restore only. Never opens a live binding or overwrites a file.
-import {DatabaseSync} from 'node:sqlite'
-import {readFileSync, writeFileSync, readdirSync, unlinkSync} from 'node:fs'
+import {openDB} from './runtime/sqlite.mjs'
+import {readFileSync, writeFileSync, unlinkSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {checksum} from './app/backup.mjs'
@@ -11,7 +11,7 @@ export async function restore(read, day, destination, expectedDigest) {
   const manifest=await read('crona-v1/index/'+day+'.json')
   if (await checksum(manifest)!==expectedDigest) throw Error('Wrong manifest digest')
   const state=JSON.parse(manifest)
-  if (state.format!==1 || !state.finished || state.written!==state.parts) throw Error('Incomplete snapshot')
+  if (![1,2].includes(state.format) || !state.finished || state.written!==state.parts) throw Error('Incomplete snapshot')
   async function verified({key,sha256}) {
     if (!key.startsWith('crona-v1/'+day+'/') || key.includes('..')) throw Error('Invalid archive path')
     const text=await read(key)
@@ -22,16 +22,15 @@ export async function restore(read, day, destination, expectedDigest) {
   writeFileSync(destination,'',{flag:'wx',mode:0o600})
   let db
   try {
-    db=new DatabaseSync(destination)
-    db.exec('PRAGMA foreign_keys=ON; BEGIN;')
-    const dir=fileURLToPath(new URL('./drizzle/',import.meta.url))
-    for (const f of readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()) db.exec(readFileSync(join(dir,f),'utf8'))
+    db=openDB(destination).sqlite
+    db.exec('PRAGMA journal_mode=DELETE; BEGIN;')
     function insert(table,rows) {
       const fields=db.prepare('PRAGMA table_info('+table+')').all().map(row=>row.name)
       const sql=db.prepare('INSERT INTO '+table+' VALUES ('+fields.map(()=>'?').join(',')+')')
       for (const row of rows) sql.run(...fields.map(field=>row[field]))
     }
     for (const table of tables) insert(table,data[table])
+    if (state.format===2) insert('crona_credentials',data.crona_credentials)
     for (const file of state.files) insert('crona_parts',await verified(file))
     if (db.prepare('SELECT count(*) n FROM crona_parts').get().n!==state.parts ||
         db.prepare('SELECT 1 FROM crona_imports i WHERE NOT EXISTS (SELECT 1 FROM crona_parts WHERE import_id=i.id)').get() ||
