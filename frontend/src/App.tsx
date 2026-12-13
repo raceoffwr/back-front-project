@@ -15,6 +15,7 @@ function reportIdFromHash() {
 
 const latestBusinessIdKey = 'crona:last-created-business-id'
 const CloudAccess = lazy(()=>import('./components/CloudAccess'))
+const Invitations = lazy(()=>import('./components/Team').then(module=>({default:module.Invitations})))
 
 export default function App() {
   if (cabinet) return <Suspense fallback={<p className="empty-state">Открываем кабинет…</p>}>
@@ -80,6 +81,19 @@ function Workspace({session, logout, email}: {session:Session; logout:()=>void; 
     return () => controller.abort()
   }, [loadBusinesses, session.admin])
 
+  useEffect(()=>{
+    if (!cabinet) return
+    const refresh = () => { if (!document.hidden) void loadBusinesses() }
+    window.addEventListener('crona-access-change',refresh)
+    document.addEventListener('visibilitychange',refresh)
+    const timer=window.setInterval(refresh,60000)
+    return ()=>{
+      window.removeEventListener('crona-access-change',refresh)
+      document.removeEventListener('visibilitychange',refresh)
+      window.clearInterval(timer)
+    }
+  },[loadBusinesses])
+
   async function handleCreate(name: string) {
     setIsSaving(true)
     setSaveError(null)
@@ -122,7 +136,7 @@ function Workspace({session, logout, email}: {session:Session; logout:()=>void; 
         cabinet && !businesses.some(b => b.id === reportId)
           ? <main className="dashboard">{isLoading ? <p role="status">Загружаем компании…</p> :
             <><p role="alert">{loadError || 'Компания не найдена в этом кабинете.'}</p><a className="back-link" href="#businesses">Все компании</a></>}</main>
-          : <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
+          : <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} role={businesses.find(b=>b.id===reportId)?.role} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
       ) : <main id="top">
         {cabinet ? <section className="cabinet-intro">
           <h1>Мои компании</h1>
@@ -140,6 +154,7 @@ function Workspace({session, logout, email}: {session:Session; logout:()=>void; 
           </div>
         </section>}
 
+        {cabinet && <Suspense fallback={null}><Invitations onChange={loadBusinesses}/></Suspense>}
         <BusinessForm onCreate={handleCreate} isSaving={isSaving} error={saveError} />
 
         <section className="list-section" id="businesses" aria-labelledby="list-title">

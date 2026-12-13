@@ -1,7 +1,10 @@
 import { apiFetch } from './transport'
 import { parseResponse } from './response'
 
+export const roleNames = {owner:'Владелец',editor:'Редактор',viewer:'Наблюдатель'} as const
+export type BusinessRole = keyof typeof roleNames
 export type Business = {
+  role?: BusinessRole
   id: string
   name: string
   created_at: string
