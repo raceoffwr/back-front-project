@@ -4,6 +4,25 @@ import {readFile} from 'node:fs/promises'
 // Run with CRONA_PUBLIC_TEST=1 against a static server serving build:public.
 test.skip(process.env.CRONA_PUBLIC_TEST!=='1','Public distribution only')
 
+test('Открытая ссылка кампуса не предлагает ввод пароля',async ({page,request})=>{
+  test.skip(process.env.CRONA_HTTP_DEMO!=='1','Standalone campus HTTP deployment only')
+  const calls:string[]=[]
+  page.on('request',req=>{
+    const path=new URL(req.url()).pathname
+    if(path.startsWith('/api/cloud/')) calls.push(path)
+  })
+  await page.goto('/?account=1')
+  expect(await page.evaluate(()=>window.isSecureContext)).toBe(false)
+  await expect(page.getByRole('heading',{name:'Кафе у парка'})).toBeVisible()
+  await expect(page.locator('.report-stats')).toContainText('166')
+  await expect(page.locator('input[type=password]')).toHaveCount(0)
+  await expect(page.getByRole('link',{name:'Личный кабинет'})).toHaveCount(0)
+  expect(calls).toEqual([])
+  const result=await request.get('/api/cloud/account',{headers:{'X-Crona-Request':'1'}})
+  expect(result.status()).toBe(403)
+  expect(result.headers()['cache-control']).toContain('no-store')
+})
+
 test('Демо без ключа, семь отчётов и локальные изменения',async ({page,browser})=>{
   test.setTimeout(80000)
   const sent:string[]=[]

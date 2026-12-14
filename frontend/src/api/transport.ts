@@ -1,6 +1,9 @@
-export const hosted = import.meta.env.MODE === 'cloud'
+const cloud = import.meta.env.MODE === 'cloud'
+// Serve the interactive demo on plain HTTP, including bookmarked account links.
+// Password entry is only available over HTTPS or local loopback (SSH forwarding).
+export const hosted = cloud && window.isSecureContext
 export const cabinet = hosted && new URLSearchParams(location.search).get('account') === '1'
-export const publicDemo = import.meta.env.MODE === 'public' || (hosted && !cabinet)
+export const publicDemo = import.meta.env.MODE === 'public' || (cloud && !cabinet)
 export const exampleId = 'c0ffee00-cafe-4000-8000-000000000001'
 export const exampleDate = '2026-12-07'
 
