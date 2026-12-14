@@ -13,6 +13,7 @@ const root=fileURLToPath(new URL('../../',import.meta.url))
 const host=process.env.HOST || '127.0.0.1'
 const port=Number(process.env.PORT || 8080)
 const base=process.env.PUBLIC_ORIGIN
+const localAccounts=process.env.CRONA_LOCAL_ACCOUNTS==='1'
 if (base && (new URL(base).origin!==base || !base.startsWith('https://'))) {
   throw Error('Use an HTTPS origin without a trailing slash.')
 }
@@ -86,6 +87,13 @@ const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,
       return
     }
     if (url.pathname.startsWith('/api/cloud/')) {
+      // On an HTTP-only deployment the login API is reserved for an SSH tunnel.
+      // Host alone is client supplied. Require an actual local connection too.
+      if (localAccounts && (!loopback || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))) {
+        res.writeHead(403,{'Content-Type':'application/json'})
+        res.end('{"error":"Для входа требуется защищённое подключение."}')
+        return
+      }
       if (!['GET','POST'].includes(req.method)) {res.writeHead(405).end();return}
       if (Number(req.headers['content-length'])>8388608) {res.writeHead(413).end();return}
       const request=new Request(url,{method:req.method,headers:req.headers,
