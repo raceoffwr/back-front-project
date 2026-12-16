@@ -1,5 +1,5 @@
 import {createServer} from 'node:http'
-import {createReadStream, statSync, readdirSync, mkdirSync, existsSync, renameSync, unlinkSync} from 'node:fs'
+import {createReadStream, readFileSync, statSync, readdirSync, mkdirSync, existsSync, renameSync, unlinkSync} from 'node:fs'
 import {resolve, join, extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {backup, DatabaseSync} from 'node:sqlite'
@@ -7,6 +7,7 @@ import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {openDB} from './sqlite.mjs'
 import {dispatch} from '../app/auth.mjs'
+import {createReview} from './review.mjs'
 
 process.umask(0o077)
 const root=fileURLToPath(new URL('../../',import.meta.url))
@@ -36,6 +37,12 @@ function loadFiles(directory,prefix='/') {
 loadFiles(join(root,'frontend/dist'))
 if (!assets.has('/index.html') || !assets.has('/demo.json')) throw Error('Run npm run build:cloud before starting.')
 assets.set('/',assets.get('/index.html'))
+let review
+if (localAccounts && !base && process.env.CRONA_REVIEW_FILE) {
+  review = createReview(JSON.parse(readFileSync(process.env.CRONA_REVIEW_FILE,'utf8')),
+    JSON.parse(readFileSync(assets.get('/demo.json').path,'utf8')))
+  assets.set('/review',assets.get('/index.html'))
+}
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
   '.json':'application/json','.png':'image/png','.txt':'text/plain; charset=utf-8'}
 
@@ -84,6 +91,15 @@ const server=createServer({requestTimeout:30000,headersTimeout:10000},async(req,
     if (url.pathname==='/api/health') {
       sqlite.prepare('SELECT 1 FROM crona_credentials LIMIT 1').get()
       res.writeHead(200,{'Content-Type':'application/json'}).end('{"ok":true}')
+      return
+    }
+    if (review && url.pathname.startsWith('/api/review/')) {
+      if (!['GET','POST'].includes(req.method)) {res.writeHead(405).end();return}
+      if (Number(req.headers['content-length'])>1024) {res.writeHead(413).end();return}
+      const request=new Request('http://'+authority+url.pathname+url.search,{method:req.method,headers:req.headers,
+        ...(req.method==='POST'?{body:Readable.toWeb(req),duplex:'half'}:{})})
+      const reply=await review(request)
+      res.writeHead(reply.status,{'Content-Type':'application/json'}).end(Buffer.from(await reply.arrayBuffer()))
       return
     }
     if (url.pathname.startsWith('/api/cloud/')) {
