@@ -1,4 +1,4 @@
-import { cabinet, publicDemo, exampleDate, exampleId } from '../api/transport'
+import { cabinet, publicDemo, exampleDate, exampleId, review } from '../api/transport'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {roleNames, type BusinessRole} from '../api/businesses'
 import { getReport, tabs, type Report, type ReportTab } from '../api/reports'
@@ -37,9 +37,10 @@ function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportT
 const Team = lazy(()=>import('./Team'))
 type Tab = ReportTab | 'imports' | 'team'
 export default function CompanyDashboard({ businessId, name, admin, role }: { businessId: string; name?: string; admin:boolean; role?:BusinessRole }) {
-  const example=publicDemo && businessId===exampleId
+  const example=(publicDemo || review) && businessId===exampleId
   const [date, setDate] = useState(() => {
     const date=new URLSearchParams(location.search).get('date')||''
+    if (review && !/^2026-12-0[678]$/.test(date)) return exampleDate
     return validDate(date)?date:example?exampleDate:today()
   })
   const [selected, setTab] = useState<Tab>('sales')
@@ -75,9 +76,9 @@ export default function CompanyDashboard({ businessId, name, admin, role }: { bu
     <div className="dashboard-heading">
       <h1 ref={heading} tabIndex={-1}>{name || 'Отчёты компании'}</h1>
       {tab!=='imports' && tab!=='team' && <div className="date-tools">
-        <label className="report-date">Дата отчёта · Москва
+        {review ? <span className="report-date">Дата отчёта · Москва</span> : <label className="report-date">Дата отчёта · Москва
           <input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} />
-        </label>
+        </label>}
         {example ? <div className="demo-dates" role="group" aria-label="Дни с примерами">{['06','07','08'].map(day=>
           <button key={day} aria-pressed={date==='2026-12-'+day} onClick={()=>setDate('2026-12-'+day)}>{Number(day)} дек</button>)}</div> :
           <button className="sign-out" onClick={()=>{setDate(today());setVersion(n=>n+1)}}>Сегодня</button>}

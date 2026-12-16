@@ -1,4 +1,4 @@
-import { cabinet, hosted, publicDemo, exampleId } from './api/transport'
+import { cabinet, hosted, publicDemo, exampleId, review } from './api/transport'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { createBusiness, getBusinesses, type Business } from './api/businesses'
 import Access, { type Session } from './components/Access'
@@ -8,7 +8,7 @@ import CompanyDashboard from './components/CompanyDashboard'
 import { messageFromError } from './api/response'
 
 function reportIdFromHash() {
-  if (publicDemo && !window.location.hash) return exampleId
+  if ((publicDemo || review) && !window.location.hash) return exampleId
   const match = /^#businesses\/([a-zA-Z0-9-]+)$/.exec(window.location.hash)
   return match?.[1] ?? null
 }
@@ -131,7 +131,8 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
       </header>
 
       {publicDemo && <aside className="demo-info"><strong>Демонстрация</strong><span>Учебные данные. Изменения видны только в этой вкладке и исчезнут после перезагрузки.</span></aside>}
-      {cabinet && <aside className="demo-info"><strong>Личный кабинет</strong><span className="user-login">{login}</span></aside>}
+      {cabinet && <aside className="demo-info"><strong>{review?'Тестовый кабинет':'Личный кабинет'}</strong>
+        <span className="user-login">{login}</span>{review && <span>Учебные данные за 6–8 декабря 2026 года. Для пробной загрузки файлов откройте «Демо».</span>}</aside>}
       {reportId ? (
         cabinet && !businesses.some(b => b.id === reportId)
           ? <main className="dashboard">{isLoading ? <p role="status">Загружаем компании…</p> :
@@ -139,8 +140,8 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
           : <CompanyDashboard key={reportId} businessId={reportId} admin={session.admin} role={businesses.find(b=>b.id===reportId)?.role} name={session.admin ? businesses.find(b => b.id === reportId)?.name ?? (publicDemo && reportId===exampleId?'Кафе у парка':undefined) : session.business_name} />
       ) : <main id="top">
         {cabinet ? <section className="cabinet-intro">
-          <h1>Мои компании</h1>
-          <p>Добавьте компанию или откройте её отчёты. Компании и загруженные данные сохраняются в облаке.</p>
+          <h1>{review?'Учебное кафе':'Мои компании'}</h1>
+          <p>{review?'Откройте отчёты, чтобы посмотреть продажи и план смены.':'Добавьте компанию или откройте её отчёты. Компании и загруженные данные сохраняются в облаке.'}</p>
         </section> : <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <div className="hero-kicker"><span className="status-dot" /> РЕЕСТР КОМПАНИЙ</div>
@@ -154,8 +155,8 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
           </div>
         </section>}
 
-        {cabinet && <Suspense fallback={null}><Invitations onChange={loadBusinesses}/></Suspense>}
-        <BusinessForm onCreate={handleCreate} isSaving={isSaving} error={saveError} />
+        {cabinet && !review && <Suspense fallback={null}><Invitations onChange={loadBusinesses}/></Suspense>}
+        {!review && <BusinessForm onCreate={handleCreate} isSaving={isSaving} error={saveError} />}
 
         <section className="list-section" id="businesses" aria-labelledby="list-title">
           <div className="list-heading">

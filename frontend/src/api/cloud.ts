@@ -1,6 +1,7 @@
 import type {Business} from './businesses'
 import {previewRequest, resetEngine} from './preview'
 import {parseResponse} from './response'
+import {review} from './transport'
 
 export type Identity = {account: string; login: string}
 type Entry = {id:string; kind:string; position:number; format:string; inserted:number; received:number}
@@ -26,13 +27,25 @@ export function selectAccount(id: string) {
   account = id
 }
 
+// The campus host is shared across team ports. Keep the demo ticket scoped
+// to this tab and origin, outside cookies and the private account API.
+const reviewKey = 'crona:review-session'
 async function remote(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers)
   headers.set('X-Crona-Request','1')
   if (account) headers.set('X-Crona-Account', account)
-  const response = await fetch('/api/cloud/' + path, {
-    ...options, headers, cache:'no-store', credentials:'same-origin', redirect:'error',
+  if (review) {
+    const token = sessionStorage.getItem(reviewKey)
+    if (token) headers.set('X-Crona-Review',token)
+  }
+  const response = await fetch((review?'/api/review/':'/api/cloud/') + path, {
+    ...options, headers, cache:'no-store', credentials:review?'omit':'same-origin', redirect:'error',
   })
+  if (review && response.status===410) {
+    sessionStorage.removeItem(reviewKey)
+    window.dispatchEvent(new Event('crona-expired'))
+    throw new Error('Срок тестового доступа истёк.')
+  }
   if (response.status === 401 && !['account','login','register'].includes(path)) {
     window.dispatchEvent(new Event('crona-expired'))
   }
@@ -47,11 +60,14 @@ export async function authenticate(login:string,password:string,register:boolean
     const data=await response.json().catch(()=>({}))
     throw new Error(data.error||'Ошибка входа. Повторите попытку.')
   }
-  return response.json()
+  const identity = await response.json()
+  if (review) sessionStorage.setItem(reviewKey,identity.session)
+  return {login:identity.login,account:identity.account}
 }
 
 export async function signOut() {
   await parseResponse(await remote('logout',{method:'POST'}))
+  if (review) sessionStorage.removeItem(reviewKey)
 }
 
 export async function identity(): Promise<Identity | null> {
@@ -133,7 +149,7 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
 }
 
 export function cloudRequest(path:string, options:RequestInit):Promise<Response> {
-  if (path === '/api/businesses') return remote('businesses',options)
+  if (review || path === '/api/businesses') return remote(path.slice('/api/'.length),options)
   const owner = account
   const job = queue.then(()=>report(path,options,owner))
   queue = job.then(()=>{},()=>{})

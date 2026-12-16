@@ -31,3 +31,5 @@ __pycache__/
 # Local state for the portable deployment
 /data/
 /backups/
+review.json
+Организатору.txt
