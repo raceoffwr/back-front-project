@@ -68,8 +68,11 @@ func prepareReceipt(receipt *models.Receipt) error {
 	if !validText(receipt.ExternalID, 128) {
 		return errors.New("Укажите внешний идентификатор чека длиной до 128 байт")
 	}
-	if !normalizeTime(&receipt.SoldAt) || receipt.AmountKopecks <= 0 {
-		return errors.New("Укажите sold_at в RFC 3339 и положительную сумму в копейках")
+	if !normalizeTime(&receipt.SoldAt) {
+		return errors.New("В sold_at укажите время продажи, например 2026-12-07T12:30:00+03:00")
+	}
+	if receipt.AmountKopecks <= 0 {
+		return errors.New("В amount_kopecks укажите положительную сумму в целых копейках")
 	}
 	return prepareReceiptItems(receipt.Items)
 }

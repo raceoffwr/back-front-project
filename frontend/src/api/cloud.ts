@@ -1,5 +1,5 @@
 import type {Business} from './businesses'
-import {previewRequest, resetEngine} from './preview'
+import {previewRequest, resetEngine, ReportEngineError} from './preview'
 import {parseResponse} from './response'
 import {review} from './transport'
 
@@ -106,6 +106,10 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
   checkSession()
   const write = options.method === 'POST'
   if (section==='imports' && !write) return Response.json(imports.slice().reverse())
+  if (write && business.role!=='owner' && business.role!=='editor') {
+    window.dispatchEvent(new Event('crona-access-change'))
+    return Response.json({error:'Проверять и загружать файлы могут владелец и редактор.'},{status:403})
+  }
   if (active !== id || applied > imports.length) {
     discard()
     active = id
@@ -127,7 +131,9 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
     }
     options.signal?.throwIfAborted()
     const result = await previewRequest(path,options,business)
-    if (!write || !result.ok) return result
+    // The preview transaction has already rolled back in the local Go engine.
+    // Never append the file to the remote journal or advance its version.
+    if (!write || !result.ok || path.endsWith('/preview')) return result
     const {inserted,duplicates} = await result.clone().json()
     if (!inserted) return result
     checkSession()
@@ -151,7 +157,17 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
 export function cloudRequest(path:string, options:RequestInit):Promise<Response> {
   if (review || path === '/api/businesses') return remote(path.slice('/api/'.length),options)
   const owner = account
-  const job = queue.then(()=>report(path,options,owner))
+  const job = queue.then(async()=>{
+    try {
+      return await report(path,options,owner)
+    } catch (error) {
+      // report() has discarded the broken engine. Rebuild once from the saved
+      // journal on a read, never repeat a submission or a cancelled request.
+      if (!(error instanceof ReportEngineError) || (options.method??'GET')!=='GET' ||
+          options.signal?.aborted || account!==owner || !owner) throw error
+      return report(path,options,owner)
+    }
+  })
   queue = job.then(()=>{},()=>{})
   return job
 }

@@ -66,6 +66,9 @@ func TestSessionLifecycleWithPostgres(t *testing.T) {
 	check("GET", "/api/metrics", "", false, 403)
 	check("POST", company+"/receipts", "", false, 403)
 	check("POST", company+"/receipts", "", true, 400)
+	check("POST", company+"/imports/receipts/preview", "", false, 403)
+	check("POST", other+"/imports/receipts/preview", "", true, 403)
+	check("POST", company+"/imports/receipts/preview", "", true, 415)
 	check("GET", company+"/imports", "wrong", false, 401)
 	keys[sha256.Sum256([]byte(key))] = "*"
 	check("GET", "/api/session", "", false, 401)

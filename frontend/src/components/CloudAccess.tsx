@@ -2,6 +2,7 @@ import {useEffect, useState, type FormEvent, type ReactNode} from 'react'
 import {authenticate, forgetAccount, identity, selectAccount, signOut, type Identity} from '../api/cloud'
 import {messageFromError} from '../api/response'
 import {review} from '../api/transport'
+import {signIn,signUp,testAccess,useValidation} from './formValidation'
 
 type Props = {children: (login:string,account:string,logout:()=>void) => ReactNode}
 
@@ -10,6 +11,7 @@ export default function CloudAccess({children}:Props) {
   const [busy,setBusy] = useState(true)
   const [register,setRegister] = useState(false)
   const [error,setError] = useState('')
+  const form=useValidation(review?testAccess:register?signUp:signIn)
 
   useEffect(()=>{
     let current=true
@@ -59,18 +61,13 @@ export default function CloudAccess({children}:Props) {
 
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form=new FormData(event.currentTarget)
-    const login=String(form.get('login')).trim()
-    const password=String(form.get(review?'ticket':'password'))
-    if (review && !/^demo-[a-zA-Z0-9_-]{24}$/.test(password.trim())) {
-      setError('Вставьте тестовый пароль целиком, начиная с demo-.')
-      return
-    }
-    if (register && form.get('repeat')!==password) {setError('Пароли не совпадают.');return}
+    if (busy) return
+    const values=form.validate(event.currentTarget)
+    if (!values) return
     setBusy(true)
     setError('')
     try {
-      const next=await authenticate(login,review?password.trim():password,register)
+      const next=await authenticate(values.login,'ticket' in values ? values.ticket : values.password,register)
       selectAccount(next.account)
       setUser(next)
     } catch (e) {setError(messageFromError(e))}
@@ -90,18 +87,21 @@ export default function CloudAccess({children}:Props) {
       <a className="brand" href="/" aria-label="Crona"><img src="/crona-logo.png" alt="Crona" /></a>
       <h1>{review?'Тестовый вход':register?'Регистрация':'Вход в Crona'}</h1>
       <p>{review?'Откройте отчёты «Кафе у парка». Используйте только тестовый пароль команды. Личный пароль здесь вводить нельзя.':register?'Придумайте логин и пароль. Сохраните их для следующего входа.':'Войдите, чтобы открыть свои компании и отчёты.'}</p>
-      <form key={String(register)} onSubmit={submit}>
-        <label>Логин<input required name="login" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={40} autoComplete={review?'off':'username'} placeholder={review?'Логин от команды':'Например, cafe_park'} /></label>
+      <form key={String(register)} onSubmit={submit} noValidate onInput={e=>{form.onInput(e);setError('')}}>
+        <label>Логин<input required {...form.field('login')} autoCapitalize="none" spellCheck={false} autoComplete={review?'off':'username'} placeholder={review?'Логин от команды':'Например, cafe_park'} /></label>
+        {form.feedback('login')}
         {register && <span className="form-help">От 3 до 40 символов. Латинские буквы, цифры, точка, дефис и подчёркивание.</span>}
-        {review ? <label>Тестовый пароль<input required name="ticket" type="password" maxLength={64}
+        {review ? <label>Тестовый пароль<input required {...form.field('ticket')} type="password" maxLength={64}
           autoComplete="one-time-code" placeholder="demo-…"/></label>
-          : <label>Пароль<input required name="password" type="password" minLength={12} maxLength={128}
+          : <label>Пароль<input required {...form.field('password')} type="password"
           autoComplete={register?'new-password':'current-password'} placeholder="Не менее 12 символов"/></label>}
-        {register && <label>Повторите пароль<input required name="repeat" type="password" minLength={12} maxLength={128} autoComplete="new-password"/></label>}
+        {form.feedback(review?'ticket':'password')}
+        {register && <label>Повторите пароль<input required {...form.field('repeat')} type="password" autoComplete="new-password"/></label>}
+        {form.feedback('repeat')}
         {error && <p role="alert" className="notice error-notice">{error}</p>}
         <button type="submit" className="primary" disabled={busy}>{busy?'Подключение…':register?'Создать кабинет':'Войти'}</button>
       </form>
-      <nav>{!review && <button type="button" className="switch-access" disabled={busy} onClick={()=>{setRegister(!register);setError('')}}>
+      <nav>{!review && <button type="button" className="switch-access" disabled={busy} onClick={()=>{setRegister(!register);setError('');form.reset()}}>
         {register?'Уже есть аккаунт':'Зарегистрироваться'}</button>}
         <a href="/">Открыть демо</a></nav>
     </section>

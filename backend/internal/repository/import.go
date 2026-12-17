@@ -34,16 +34,21 @@ var importTables = map[string]importTable{
 	"metrics":        {"metric_points", "business_id, source_id, metric, observed_at"},
 }
 
-// Import writes the complete batch or rolls it back. The second statement sees
-// the winner of any concurrent insert, including a retry of the same batch.
-func (s *SalesRepository) Import(ctx context.Context, id, kind string, records any, received int) (int64, error) {
+type ImportResult struct {
+	New            int64
+	RevenueKopecks *int64
+}
+
+// Preview and save use the same unique constraints and conflict checks. Only
+// a real import can append to the history and commit the transaction.
+func (s *SalesRepository) Import(ctx context.Context, id, kind string, records any, received int, preview bool) (*ImportResult, error) {
 	spec, ok := importTables[kind]
 	if !ok {
-		return 0, errors.New("unknown import type")
+		return nil, errors.New("unknown import type")
 	}
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback(context.Background())
 
@@ -59,13 +64,24 @@ func (s *SalesRepository) Import(ctx context.Context, id, kind string, records a
 		SELECT (item).* FROM incoming
 		ORDER BY %[2]s, row_no
 		ON CONFLICT (%[2]s) DO NOTHING`, spec.table, spec.keys)
-	result, err := tx.Exec(ctx, source+insert, id, records)
+	result := &ImportResult{}
+	if preview && kind == "receipts" {
+		// RETURNING excludes both database duplicates and repeats within this file.
+		var revenue int64
+		err = tx.QueryRow(ctx, source+", added AS ("+insert+` RETURNING amount_kopecks)
+			SELECT count(*), coalesce(sum(amount_kopecks),0) FROM added`, id, records).Scan(&result.New, &revenue)
+		result.RevenueKopecks = &revenue
+	} else {
+		var tag pgconn.CommandTag
+		tag, err = tx.Exec(ctx, source+insert, id, records)
+		result.New = tag.RowsAffected()
+	}
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-			return 0, ErrBusinessNotFound
+			return nil, ErrBusinessNotFound
 		}
-		return 0, err
+		return nil, err
 	}
 	check := fmt.Sprintf(`
 		SELECT i.row_no FROM (SELECT row_no, (item).* FROM incoming) i LEFT JOIN %s stored USING (%s)
@@ -74,17 +90,20 @@ func (s *SalesRepository) Import(ctx context.Context, id, kind string, records a
 	var row int
 	err = tx.QueryRow(ctx, source+check, id, records).Scan(&row)
 	if err == nil {
-		return 0, &ImportConflict{Row: row}
+		return nil, &ImportConflict{Row: row}
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return 0, err
+		return nil, err
+	}
+	if preview {
+		return result, tx.Rollback(ctx)
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO import_history(business_id,kind,received,inserted)
- VALUES ($1,$2,$3,$4)`, id, kind, received, result.RowsAffected())
+ VALUES ($1,$2,$3,$4)`, id, kind, received, result.New)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), tx.Commit(ctx)
+	return result, tx.Commit(ctx)
 }
 
 type ImportEntry struct {

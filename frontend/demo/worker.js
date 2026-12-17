@@ -7,6 +7,10 @@ async function load(name) {
 }
 
 let queue
+function failed() {
+  self.postMessage({failed:true})
+  self.close()
+}
 self.onmessage = event => {
   const {id,path,method,type,body} = event.data
   queue ??= connect(load, event.data.company)
@@ -15,5 +19,7 @@ self.onmessage = event => {
     self.postMessage({id,...response})
     return request
   })
+  // Notify the page directly if initialization or a queued calculation fails.
+  queue.catch(failed)
 }
-self.onunhandledrejection = () => self.postMessage({failed:true})
+self.onunhandledrejection = failed

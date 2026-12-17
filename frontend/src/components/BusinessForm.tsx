@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import {companyName} from './formValidation'
 
 type BusinessFormProps = {
   onCreate: (name: string) => Promise<void>
@@ -12,14 +13,15 @@ export default function BusinessForm({ onCreate, isSaving, error }: BusinessForm
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const trimmedName = name.trim()
-    if (!trimmedName) {
-      setLocalError('Введите название компании.')
+    const checked=companyName.safeParse(name)
+    if (!checked.success) {
+      setLocalError(checked.error.issues[0].message)
+      event.currentTarget.querySelector('input')?.focus()
       return
     }
     setLocalError('')
     try {
-      await onCreate(trimmedName)
+      await onCreate(checked.data)
       setName('')
     } catch {
       // Ошибку запроса показывает App; введённое название остаётся в поле.
@@ -43,7 +45,6 @@ export default function BusinessForm({ onCreate, isSaving, error }: BusinessForm
             onChange={(event) => { setName(event.target.value); setLocalError('') }}
             placeholder="Например, Кофейня на Бауманской"
             autoComplete="organization"
-            maxLength={200}
             aria-invalid={Boolean(localError || error)}
             aria-describedby={localError || error ? 'form-error' : undefined}
             disabled={isSaving}

@@ -57,10 +57,69 @@ func TestImportValidation(t *testing.T) {
 		{"cashier-shifts", "application/json", "[" + strings.Repeat("{},", 5000) + "{}]", 400},
 		{"bad", "application/json", "[{}]", 400},
 	} {
-		if w := batch(r, base+tc.kind, tc.content, tc.body); w.Code != tc.code {
-			t.Errorf("%s: got %d want %d", tc.kind, w.Code, tc.code)
+		for _, suffix := range []string{"", "/preview"} {
+			if w := batch(r, base+tc.kind+suffix, tc.content, tc.body); w.Code != tc.code {
+				t.Errorf("%s%s: got %d want %d", tc.kind, suffix, w.Code, tc.code)
+			}
 		}
 	}
+}
+
+func TestImportPreviewWithPostgres(t *testing.T) {
+	r, cafe, other := salesFixture(t)
+	const first = `{"external_id":"a","sold_at":"2026-12-07T08:00:00Z","amount_kopecks":29000}`
+	const second = `{"external_id":"b","sold_at":"2026-12-07T10:00:00Z","amount_kopecks":12550}`
+	payload := "[" + first + "," + second + "," + second + "]"
+	history := cafe + "/imports"
+	url := history + "/receipts"
+	preview := func(path, format, body string, want, dups, revenue int64) {
+		t.Helper()
+		w := batch(r, path+"/preview", format, body)
+		var got map[string]int64
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got["received"] != want+dups ||
+			got["would_insert"] != want || got["duplicates"] != dups {
+			t.Fatalf("preview: %d %s", w.Code, w.Body)
+		}
+		if _, ok := got["inserted"]; ok {
+			t.Fatal("preview was reported as a save")
+		}
+		if v, ok := got["new_revenue_kopecks"]; ok != (revenue >= 0) || ok && v != revenue {
+			t.Fatalf("revenue: %v", got)
+		}
+	}
+	preview(url, "application/json", payload, 2, 1, 41550)
+	preview(url, "application/json", payload, 2, 1, 41550)
+	preview(history+"/cashier-shifts", "text/csv", "cashier_id,starts_at,ends_at\nA,2026-12-07T08:00:00Z,2026-12-07T12:00:00Z", 1, 0, -1)
+	if len(readReport[[]any](t, r, history)) != 0 {
+		t.Fatal("preview changed history")
+	}
+	loadRows(t, r, url, "["+first+"]", 1, 0)
+	preview(url, "application/json", payload, 1, 2, 12550)
+	preview(other+"/imports/receipts", "application/json", payload, 2, 1, 41550)
+	for _, tc := range []struct {
+		body string
+		code int
+		msg  string
+	}{
+		{"[" + second + "," + strings.Replace(first, "29000", "10", 1) + "]", 409, "Запись 2"},
+		{"[" + second + "," + strings.Replace(first, "29000", "10.25", 1) + "]", 400, "целых копейках"},
+	} {
+		w := batch(r, url+"/preview", "application/json", tc.body)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.msg) {
+			t.Fatal(w.Code, w.Body)
+		}
+	}
+	if len(readReport[[]any](t, r, history)) != 1 {
+		t.Fatal("preview saved a batch")
+	}
+	daily := readReport[struct {
+		Revenue int64 `json:"revenue_kopecks"`
+	}](t, r, cafe+"/analytics/daily?date=2026-12-07")
+	if daily.Revenue != 29000 {
+		t.Fatal("preview changed daily revenue", daily)
+	}
+	loadRows(t, r, url, payload, 1, 2)
+	preview(url, "application/json", payload, 0, 3, 0)
 }
 
 func TestOperationsWithPostgres(t *testing.T) {

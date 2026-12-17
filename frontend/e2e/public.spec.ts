@@ -24,7 +24,7 @@ test('Открытая ссылка кампуса не предлагает в�
 })
 
 test('Демо без ключа, семь отчётов и локальные изменения',async ({page,browser})=>{
-  test.setTimeout(80000)
+  test.setTimeout(125000)
   const sent:string[]=[]
   const company = 'Кофейня на углу'
   const receipt = 'crona-example-20261207'
@@ -88,16 +88,44 @@ test('Демо без ключа, семь отчётов и локальные 
   const download=page.waitForEvent('download')
   await page.getByRole('link',{name:/Скачать пример чека/}).click()
   const file=await download
-  await page.locator('input[type=file]').setInputFiles({
-    name:file.suggestedFilename(),mimeType:'application/json',
-    buffer:await readFile(await file.path()),
-  })
+  const sample={name:file.suggestedFilename(),mimeType:'application/json',buffer:await readFile(await file.path())}
+  const input=page.locator('input[type=file]')
+  await input.setInputFiles(sample)
+  const check=page.getByRole('button',{name:'Проверить',exact:true})
+  const summary=page.getByRole('status',{name:'Результат проверки'})
+  await check.click()
+  await expect(summary).toContainText('290',{timeout:45000})
+  await expect(summary).toContainText('Данные ещё не сохранены')
+  if(process.env.CRONA_TEST_SCREEN) await page.screenshot({path:process.env.CRONA_TEST_SCREEN+'/import-preview.png',fullPage:true})
+  await page.getByRole('button',{name:'К отчётам'}).click()
+  await expect(page.locator('.report-stats')).toContainText('166')
+  await page.getByRole('button',{name:'Импорт данных'}).click()
+  await input.setInputFiles(sample)
   await page.getByRole('button',{name:'Загрузить',exact:true}).click()
   await expect(page.getByRole('status')).toContainText('добавлено 1',{timeout:45000})
+  await input.setInputFiles(sample)
+  await check.click()
+  await expect(summary).toContainText('Все записи уже есть')
+  await expect(summary.locator('dd')).toHaveText(['1','0','1',/0\s*₽/])
+  await page.getByLabel('Тип данных').selectOption('visitors')
+  await expect(summary).toHaveCount(0)
+  await input.setInputFiles({name:'gate.csv',mimeType:'text/csv',
+    buffer:Buffer.from('source_id,external_id,observed_at,visitors\ntest,1,2026-12-07T10:00:00Z,8')})
+  await page.setViewportSize({width:375,height:812})
+  await check.click()
+  await expect(summary.locator('dd')).toHaveText(['1','1','0'])
+  await expect(page.locator('.import-history tbody tr').first()).toContainText('Чеки')
+  expect(await page.locator('.import-history .table-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true)
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  if(process.env.CRONA_TEST_SCREEN) await page.screenshot({path:process.env.CRONA_TEST_SCREEN+'/import-mobile.png',fullPage:true})
+  await page.setViewportSize({width:1280,height:840})
   await page.getByRole('button',{name:'К отчётам'}).click()
   await expect(page.locator('.report-stats')).toContainText('167')
   expect((await downloadSales()).at(-1)).toBe('Итого;167;59140,00;170;60490,00')
   await page.getByRole('link',{name:'Все компании'}).click()
+  await page.getByLabel('Название компании').fill('x'.repeat(201))
+  await page.getByRole('button',{name:'Добавить',exact:true}).click()
+  await expect(page.getByLabel('Название компании')).toHaveAccessibleDescription(/200 символов/)
   await page.getByLabel('Название компании').fill(company)
   await page.getByRole('button',{name:'Добавить',exact:true}).click()
   await expect(page.getByRole('heading',{name:'Кофейня на углу'})).toBeVisible()
