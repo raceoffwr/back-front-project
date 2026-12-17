@@ -10,8 +10,10 @@ let serial=0
 let changed=false
 let stopped=false
 
-function runtimeError() {
-  return new Error('Не удалось запустить расчёты. Откройте Crona в современном браузере с поддержкой WebAssembly и обновите страницу.')
+export class ReportEngineError extends Error {
+  constructor() {
+    super('Не удалось запустить расчёты. Откройте Crona в современном браузере с поддержкой WebAssembly и обновите страницу.')
+  }
 }
 
 export function resetEngine() {
@@ -25,17 +27,19 @@ function stopWorker() {
   stopped=changed
   for(const item of pending.values()){
     clearTimeout(item.timer)
-    item.reject(runtimeError())
+    item.reject(new ReportEngineError())
   }
   pending.clear()
 }
 
 function getWorker() {
-  if(stopped) throw runtimeError()
+  if(stopped) throw new ReportEngineError()
   if(worker) return worker
-  worker = new Worker('/live/worker.js',{type:'module'})
-  worker.onerror = stopWorker
-  worker.onmessage = ({data}:MessageEvent<Reply>)=>{
+  const engine = new Worker('/live/worker.js',{type:'module'})
+  worker=engine
+  engine.onerror = ()=>{if(worker===engine) stopWorker()}
+  engine.onmessage = ({data}:MessageEvent<Reply>)=>{
+    if(worker!==engine) return
     if(data.failed){stopWorker();return}
     const item=pending.get(data.id)
     if(!item) return
@@ -63,7 +67,7 @@ export async function previewRequest(path:string, options:RequestInit, company?:
   const id=++serial
   options.signal?.throwIfAborted()
   const engine=getWorker()
-  if(method!=='GET') changed=true
+  if(method!=='GET' && !path.endsWith('/preview')) changed=true
   return new Promise<Response>((resolve,reject)=>{
     const timer=window.setTimeout(stopWorker,90000)
     pending.set(id,{resolve,reject,timer})

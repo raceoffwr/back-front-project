@@ -100,7 +100,21 @@ func decodeRows[T any](rows []json.RawMessage, prepare func(*T) error) (any, err
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&records[i]); err != nil {
-			return nil, fmt.Errorf("Запись %d: %w", i+1, err)
+			var field *json.UnmarshalTypeError
+			var timestamp *time.ParseError
+			switch {
+			case errors.As(err, &field) && field.Field != "":
+				if field.Field == "amount_kopecks" {
+					return nil, fmt.Errorf("Запись %d: в amount_kopecks нужна сумма в целых копейках, например 29000 для 290 ₽", i+1)
+				}
+				return nil, fmt.Errorf("Запись %d: проверьте формат поля %s", i+1, field.Field)
+			case errors.As(err, &timestamp):
+				return nil, fmt.Errorf("Запись %d: укажите время с часовым поясом, например 2026-12-07T12:30:00+03:00", i+1)
+			case strings.HasPrefix(err.Error(), "json: unknown field "):
+				return nil, fmt.Errorf("Запись %d: неизвестное поле %s. Проверьте тип данных и названия полей", i+1, strings.TrimPrefix(err.Error(), "json: unknown field "))
+			default:
+				return nil, fmt.Errorf("Запись %d: проверьте формат данных", i+1)
+			}
 		}
 		if err := prepare(&records[i]); err != nil {
 			return nil, fmt.Errorf("Запись %d: %w", i+1, err)
@@ -208,6 +222,14 @@ func csvRows(data []byte) ([]json.RawMessage, error) {
 }
 
 func (h *SalesHandler) Import(w http.ResponseWriter, r *http.Request) {
+	h.importBatch(w, r, false)
+}
+
+func (h *SalesHandler) PreviewImport(w http.ResponseWriter, r *http.Request) {
+	h.importBatch(w, r, true)
+}
+
+func (h *SalesHandler) importBatch(w http.ResponseWriter, r *http.Request, preview bool) {
 	if !validBusinessID(w, r) {
 		return
 	}
@@ -246,7 +268,7 @@ func (h *SalesHandler) Import(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	added, err := h.repo.Import(r.Context(), r.PathValue("id"), kind, records, len(rows))
+	result, err := h.repo.Import(r.Context(), r.PathValue("id"), kind, records, len(rows), preview)
 	var conflict *repository.ImportConflict
 	if errors.As(err, &conflict) {
 		http.Error(w, err.Error(), 409)
@@ -257,7 +279,16 @@ func (h *SalesHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	json.NewEncoder(w).Encode(map[string]int64{"inserted": added, "duplicates": int64(len(rows)) - added})
+	duplicates := int64(len(rows)) - result.New
+	if preview {
+		summary := map[string]int64{"received": int64(len(rows)), "would_insert": result.New, "duplicates": duplicates}
+		if result.RevenueKopecks != nil {
+			summary["new_revenue_kopecks"] = *result.RevenueKopecks
+		}
+		json.NewEncoder(w).Encode(summary)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]int64{"inserted": result.New, "duplicates": duplicates})
 }
 
 func (h *SalesHandler) ImportHistory(w http.ResponseWriter, r *http.Request) {

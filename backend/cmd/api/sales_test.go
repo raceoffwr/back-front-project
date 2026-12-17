@@ -25,6 +25,7 @@ func TestSalesValidation(t *testing.T) {
 	router := newRouter(nil)
 	const base = "/api/businesses/00000000-0000-0000-0000-000000000001"
 	for _, tc := range []struct{ method, path, body string }{
+		{"POST", "/api/businesses", `{"name":"Кафе\u0007Тест"}`},
 		{"GET", "/api/businesses/invalid/analytics/daily?date=2026-12-09", ""},
 		{"GET", base + "/analytics/daily", ""},
 		{"GET", base + "/analytics/daily?date=2026-02-30", ""},

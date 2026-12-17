@@ -31,6 +31,10 @@ func (h *BusinessHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	business := models.Business{Name: strings.TrimSpace(input.Name)}
+	if strings.IndexFunc(business.Name, func(r rune) bool { return r < 32 || r == 127 }) >= 0 {
+		http.Error(w, "Уберите управляющие символы из названия компании", http.StatusBadRequest)
+		return
+	}
 	if !validText(business.Name, 1020) || utf8.RuneCountInString(business.Name) > 255 {
 		http.Error(w, "Укажите название компании до 255 символов", http.StatusBadRequest)
 		return
