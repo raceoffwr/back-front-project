@@ -14,15 +14,19 @@ Crona помогает управляющему кафе понять, в как
 
 Демо на сервере «Дело» использует вымышленное кафе. Все изменения остаются в текущей вкладке до перезагрузки. Для проверки используйте только учебные файлы.
 
-## Вклад Павла Рогонова
-
-Crona — командный учебный проект. [Павел Рогонов](https://github.com/raceoffwr) отвечает за бэкенд аналитики продаж и смен. Его часть работы можно проследить от [почасовой сводки](https://github.com/raceoffwr/back-front-project/pull/7) и [нагрузки на кассиров](https://github.com/raceoffwr/back-front-project/pull/9) до [рекомендаций по сменам](https://github.com/raceoffwr/back-front-project/pull/10).
+## Задачи проекта
 
 | Задача | Реализация | Проверка |
 | --- | --- | --- |
-| Приём чеков и дневная сводка | [Защита от дублей, выручка по часам, средний чек и сравнение с прошлой неделей](backend/internal/repository/sales.go) | [Повторная отправка, полночь по Москве, смена года](backend/cmd/api/sales_test.go) |
-| Нагрузка на кассиров | [Пересечения смен](backend/internal/repository/cashier_hours.go) и [чеки на человеко-час](backend/internal/repository/workload.go) | [Неполные смены и часы без кассиров](backend/cmd/api/workload_test.go) |
-| План смены | [Прогноз спроса и интервалы усиления](backend/internal/repository/staffing.go) | [Изменения графика внутри часа и нехватка истории](backend/cmd/api/staffing_test.go) |
+| Проверить файл перед загрузкой | [Проверка CSV и JSON](backend/internal/handlers/import.go) и [подсчёт новых записей и повторов](backend/internal/repository/import.go) | [После проверки выручка и история загрузок не меняются](backend/cmd/api/operations_test.go) |
+| Сравнить продажи с прошлой неделей | [Количество чеков, выручка по часам и средний чек](backend/internal/repository/sales.go) | [Продажи за 4 января сравниваются с продажами за 28 декабря](backend/cmd/api/sales_test.go) |
+| Найти популярные блюда | [Подсчёт проданных порций и чеков с каждым блюдом](backend/internal/repository/menu.go) | [Для латте отдельно учитываются три порции и два чека](backend/cmd/api/menu_test.go) |
+| Оценить скорость обслуживания | [Сопоставление потока посетителей, чеков и времени ожидания](backend/internal/repository/operations.go) | [Час без показаний счётчика отличается от часа с нулём посетителей](backend/cmd/api/operations_test.go) |
+| Измерить нагрузку на кассиров | [Расчёт времени на кассе](backend/internal/repository/cashier_hours.go) и [числа чеков на человеко-час](backend/internal/repository/workload.go) | [6 чеков за 1,5 человеко-часа дают нагрузку 4 чека на человеко-час](backend/cmd/api/workload_test.go) |
+| Спланировать смену | [Прогноз спроса по истории продаж и расчёт нехватки кассиров](backend/internal/repository/staffing.go) | [Рекомендация меняется при выходе сотрудника в середине часа](backend/cmd/api/staffing_test.go) |
+| Рассчитать закупки | [Расчёт количества упаковок по прогнозу продаж, рецептам и остаткам](backend/internal/repository/purchasing.go) | [При нехватке 550 мл молока нужны две упаковки по 500 мл](backend/cmd/api/operations_test.go) |
+| Выявить отклонения показателей | [Сравнение среднего значения за день с историей за предыдущие 28 дней](backend/internal/repository/metrics.go) | [При нехватке истории система не делает вывод об отклонении](backend/cmd/api/operations_test.go) |
+| Управлять доступом сотрудников | [Приглашения, роли и отзыв доступа к компании](cloud/app/team.mjs) | [После отзыва доступа загруженные файлы остаются у компании](cloud/accounts.test.mjs) |
 
 ## Почему план меняется в середине часа
 
