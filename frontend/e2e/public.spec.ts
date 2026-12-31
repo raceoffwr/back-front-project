@@ -23,7 +23,7 @@ test('Открытая ссылка кампуса не предлагает в�
   expect(result.headers()['cache-control']).toContain('no-store')
 })
 
-test('Демо без ключа, семь отчётов и локальные изменения',async ({page,browser})=>{
+test('Демо без ключа, восемь отчётов и локальные изменения',async ({page,browser})=>{
   test.setTimeout(125000)
   const sent:string[]=[]
   const company = 'Кофейня на углу'
@@ -80,7 +80,7 @@ test('Демо без ключа, семь отчётов и локальные 
   await page.getByRole('button',{name:'6 дек',exact:true}).click()
   await expect(page.locator('.report-stats')).not.toContainText('166')
   await page.getByRole('button',{name:'7 дек',exact:true}).click()
-  for (const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
+  for (const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Проверка смен','Как менялось ожидание в очереди'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
     await page.getByRole('button',{name:tab,exact:true}).click()
     await expect(page.getByText(text,{exact:true})).toBeVisible()
   }

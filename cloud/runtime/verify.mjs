@@ -45,6 +45,23 @@ for (const [,day] of sales) {
 }
 console.log('Демонстрационные продажи за оба дня совпадают с почасовыми итогами.')
 
+for (const path of ['/observations.html','/cafe-receipts.csv','/cafe-shifts.csv','/cafe-visitors.csv','/cafe-service.csv']) {
+  const file=await check(path,200,{method:'HEAD'})
+  assert.ok(Number(file.headers.get('content-length'))>0, path)
+}
+for (const [path,day] of sales) {
+  const plan=demo[path.replace('/daily?', '/staffing-recommendations?')]
+  const pilot=demo[path.replace('/daily?', '/pilot?')]
+  assert.equal(pilot.days.length,14)
+  assert.equal(pilot.days.at(-1).date,day.date)
+  assert.equal(plan.has_schedule,true)
+  for(const sale of day.hourly) {
+    assert.equal(plan.hourly[sale.hour].recorded_receipts,sale.receipt_count)
+    assert.equal(pilot.days.at(-1).hourly[sale.hour].receipts,sale.receipt_count)
+  }
+}
+console.log('План смены и сравнение двух недель согласованы с продажами.')
+
 const guest=await check('/api/cloud/businesses',401,{headers:{'X-Crona-Request':'1'}})
 assert.match(guest.headers.get('cache-control')||'',/no-store/)
 assert.ok((await guest.json()).error,'Отсутствует сообщение о необходимости авторизации')

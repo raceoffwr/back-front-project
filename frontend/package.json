@@ -12,6 +12,7 @@
     "build:cloud": "tsc -b && vite build --mode cloud && node demo/build.mjs"
   },
   "dependencies": {
+    "csv-parse": "^6.2.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "zod": "^4.6.7"

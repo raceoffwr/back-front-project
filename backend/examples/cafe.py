@@ -1,4 +1,4 @@
-"""Create one demo company in a local Crona API and verify the seven reports."""
+"""Create one demo company in a local Crona API and verify the eight reports."""
 import datetime as dt
 import json
 import os
@@ -77,6 +77,7 @@ def main():
 
     ops = report("operations")
     staff = report("staffing-recommendations")["hourly"][12]
+    pilot = report("pilot")["days"][-1]["hourly"][12]
     plan = report("purchasing")
     anomaly = report("metrics")["metrics"][0]
     checks = [
@@ -86,6 +87,7 @@ def main():
         ops["visitors"] == 36 and ops["visitor_peak_hours"] == [12],
         ops["over_target"] == 13 and ops["mean_wait_seconds"] == 30,
         staff["recommended_cashiers"] == 4 and staff["additional_cashiers"] == 3,
+        pilot["median_wait_seconds"] == 30 and pilot["wait_samples"] == 13,
         plan["products"][0]["model"] == "ridge_trend",
         plan["status"] == "ready" and plan["total_cost_kopecks"] == 28500,
         anomaly["anomaly"] == "high",

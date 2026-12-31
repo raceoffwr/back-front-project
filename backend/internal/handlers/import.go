@@ -94,7 +94,7 @@ func prepareRecipe(v *models.Recipe) error {
 
 const maxImportRows = 5000
 
-func decodeRows[T any](rows []json.RawMessage, prepare func(*T) error) (any, error) {
+func decodeRows[T any](rows []json.RawMessage, prepare func(*T) error) ([]T, error) {
 	records := make([]T, len(rows))
 	for i, raw := range rows {
 		decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -123,8 +123,46 @@ func decodeRows[T any](rows []json.RawMessage, prepare func(*T) error) (any, err
 	return records, nil
 }
 
+// The front end converts two spreadsheets to one array, receipts first.
+// Keep the original file order so that conflicts point to a row in the right file.
+func cafeRecords(rows []json.RawMessage) (repository.CafeBatch, error) {
+	var pair repository.CafeBatch
+	split := 0
+	for i, row := range rows {
+		var keys struct {
+			Receipt *string `json:"external_id"`
+			Shift   *string `json:"cashier_id"`
+		}
+		if json.Unmarshal(row, &keys) != nil || (keys.Receipt == nil) == (keys.Shift == nil) {
+			return pair, fmt.Errorf("Запись %d: нужен номер чека или код кассира", i+1)
+		}
+		if keys.Receipt != nil {
+			if split != i {
+				return pair, errors.New("Сначала передайте все чеки, затем все смены")
+			}
+			split++
+		}
+	}
+	if split == 0 || split == len(rows) {
+		return pair, errors.New("Для проверки нужны и чеки, и смены")
+	}
+	receipts, err := decodeRows(rows[:split], prepareReceipt)
+	if err != nil {
+		return pair, fmt.Errorf("Чеки. %w", err)
+	}
+	shifts, err := decodeRows(rows[split:], prepareShift)
+	if err != nil {
+		return pair, fmt.Errorf("Смены. %w", err)
+	}
+	pair.Receipts = receipts
+	pair.Shifts = shifts
+	return pair, nil
+}
+
 func importRecords(kind string, rows []json.RawMessage) (any, error) {
 	switch kind {
+	case "cafe":
+		return cafeRecords(rows)
 	case "receipts":
 		return decodeRows(rows, prepareReceipt)
 	case "cashier-shifts":
@@ -268,6 +306,14 @@ func (h *SalesHandler) importBatch(w http.ResponseWriter, r *http.Request, previ
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	if pair, ok := records.(repository.CafeBatch); ok && preview && r.URL.Query().Has("date") {
+		pair.PreviewDate = r.URL.Query().Get("date")
+		if !validDay(pair.PreviewDate) {
+			http.Error(w, "Укажите дату плана в формате YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+		records = pair
+	}
 	result, err := h.repo.Import(r.Context(), r.PathValue("id"), kind, records, len(rows), preview)
 	var conflict *repository.ImportConflict
 	if errors.As(err, &conflict) {
@@ -281,7 +327,14 @@ func (h *SalesHandler) importBatch(w http.ResponseWriter, r *http.Request, previ
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	duplicates := int64(len(rows)) - result.New
 	if preview {
-		summary := map[string]int64{"received": int64(len(rows)), "would_insert": result.New, "duplicates": duplicates}
+		summary := map[string]any{"received": int64(len(rows)), "would_insert": result.New, "duplicates": duplicates}
+		if kind == "cafe" {
+			summary["new_receipts"] = result.NewReceipts
+			summary["new_shifts"] = result.NewShifts
+			if result.Plan != nil {
+				summary["plan"] = result.Plan
+			}
+		}
 		if result.RevenueKopecks != nil {
 			summary["new_revenue_kopecks"] = *result.RevenueKopecks
 		}

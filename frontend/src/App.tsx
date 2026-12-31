@@ -121,7 +121,7 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
         <a className="brand" href="#top" aria-label="CRONA — к началу страницы">
           <img src="/crona-logo.png" alt="" />
         </a>
-        <span className="header-caption">ПЛАТФОРМА БИЗНЕС-АНАЛИТИКИ</span>
+        <span className="header-caption">ПРОДАЖИ И СМЕНЫ В КАФЕ</span>
         {hosted && publicDemo ? <a className="primary account-link" href="/?account=1">Личный кабинет</a>
           : publicDemo && <a className="demo-link" href={'#businesses/'+exampleId}>Демо кафе</a>}
         {cabinet ? <nav className="account-nav"><a href="/">Демо</a>
@@ -145,8 +145,8 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
         </section> : <section className="hero" aria-labelledby="hero-title">
           <div className="hero-copy">
             <div className="hero-kicker"><span className="status-dot" /> РЕЕСТР КОМПАНИЙ</div>
-            <h1 id="hero-title">Бизнес-данные.<br /><em>Единая картина.</em></h1>
-            <p>Выберите компанию, чтобы проверить продажи и обслуживание, спланировать смены или рассчитать закупки.</p>
+            <h1 id="hero-title">Когда открыть<br /><em>вторую кассу?</em></h1>
+            <p>Сопоставьте чеки с графиком кассиров. Crona покажет, в какое время стоит усилить смену в кафе самообслуживания. Для расчёта камеры не нужны.</p>
           </div>
           <div className="hero-art" aria-hidden="true">
             <div className="hero-logo"><img src="/crona-logo.png" alt="" /></div>
@@ -183,7 +183,7 @@ function Workspace({session, logout, login}: {session:Session; logout:()=>void; 
         </section>
       </main>}
 
-      <footer className="site-footer"><span>Crona</span><span>Реестр и аналитика компаний</span></footer>
+      <footer className="site-footer"><span>Crona</span><span>Продажи и смены в кафе</span></footer>
     </div>
   )
 }

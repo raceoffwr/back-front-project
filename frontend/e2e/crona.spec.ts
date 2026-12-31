@@ -7,7 +7,7 @@ async function login(page:Page,key:string) {
   await expect(page.getByRole('button',{name:'Выйти'})).toBeVisible()
 }
 
-test('Вход администратора, семь отчётов, импорт и завершение сеанса', async ({page})=>{
+test('Вход администратора, восемь отчётов, импорт и завершение сеанса', async ({page})=>{
   const key=process.env.CRONA_TEST_ADMIN
   if(!key) throw Error('Set CRONA_TEST_ADMIN for a local test server with examples/cafe.py data')
   const failures:string[]=[]
@@ -16,7 +16,7 @@ test('Вход администратора, семь отчётов, импор
   await page.getByRole('link',{name:/Открыть отчёты компании Кафе у парка/}).first().click()
   await expect(page.getByText('Количество чеков')).toBeVisible()
   await expect(page.locator('.report-stats')).toContainText('18')
-  for(const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
+  for(const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Проверка смен','Как менялось ожидание в очереди'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
     await page.getByRole('button',{name:tab,exact:true}).click()
     await expect(page.getByText(text,{exact:true})).toBeVisible()
     if(tab==='Закупки'){

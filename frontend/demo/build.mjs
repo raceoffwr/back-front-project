@@ -27,13 +27,13 @@ fs.unlinkSync(output+'/crona.wasm')
 for(const [name,data] of Object.entries(inputs)){
   fs.writeFileSync(output+'/'+name+'.bin',gzipSync(data,{level:9}))
 }
-fs.writeFileSync(output+'/LICENSES.txt',[pg+'/LICENSE',goRoot+'/LICENSE',...['react','react-dom','scheduler','zod'].map(n=>'node_modules/'+n+'/LICENSE')].map(f=>fs.readFileSync(f,'utf8')).join('\n\n'))
+fs.writeFileSync(output+'/LICENSES.txt',[pg+'/LICENSE','node_modules/csv-parse/LICENSE',goRoot+'/LICENSE',...['react','react-dom','scheduler','zod'].map(n=>'node_modules/'+n+'/LICENSE')].map(f=>fs.readFileSync(f,'utf8')).join('\n\n'))
 const {connect} = await import('../dist/live/engine.js')
 const request = await connect(async name=>inputs[name])
 const root='/api/businesses/'+cafeId
 const paths=['/api/session','/api/businesses',root+'/imports']
 for(const day of days){
-  for(const route of ['daily','menu','cashier-workload','staffing-recommendations','operations','purchasing','metrics']){
+  for(const route of ['daily','menu','pilot','cashier-workload','staffing-recommendations','operations','purchasing','metrics']){
     paths.push(root+'/analytics/'+route+'?date='+day)
   }
 }

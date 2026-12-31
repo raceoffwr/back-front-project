@@ -42,3 +42,7 @@ func (h *SalesHandler) CashierWorkload(w http.ResponseWriter, r *http.Request) {
 func (h *SalesHandler) StaffingRecommendations(w http.ResponseWriter, r *http.Request) {
 	serveReport(w, r, h.repo.StaffingRecommendations)
 }
+
+func (h *SalesHandler) Pilot(w http.ResponseWriter, r *http.Request) {
+	serveReport(w, r, h.repo.Pilot)
+}

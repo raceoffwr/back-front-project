@@ -42,7 +42,7 @@ function downloadSales(day:Day, previous:Day|null) {
   window.setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 
-export default function SalesReport({ data }: { data: Sales }) {
+export default function SalesReport({ data, onPlan, onUpload }: { data: Sales; onPlan:()=>void; onUpload?:()=>void }) {
   const [metric, setMetric] = useState<'receipt_count' | 'revenue_kopecks'>('receipt_count')
   const [compare,setCompare] = useState(true)
   const completed = data.date < moscow.format(new Date())
@@ -67,6 +67,17 @@ export default function SalesReport({ data }: { data: Sales }) {
         {prior && <span className="sales-change">неделю назад <span>{peak(prior.peak_hour)}</span></span>}
       </dd></div>
     </dl>
+    <div className="cafe-cta">
+      {data.peak_hour !== null && data.receipt_count>0 ? <>
+        <div><h2>Когда открыть ещё одну кассу?</h2>
+          <p>Пик с {hourLabel(data.peak_hour)} до {hourLabel(data.peak_hour+1)}. Чеков за час — <strong>{data.hourly[data.peak_hour].receipt_count}</strong>. Сверьте прогноз с выходами кассиров.</p></div>
+        <button className="primary" onClick={onPlan}>Проверить график →</button>
+      </> : <>
+        <div><h2>Спланируйте смену в кафе</h2><p>Понадобятся чеки, история выходов кассиров и график на выбранный день. Камеры не нужны.</p></div>
+        {onUpload && <button className="primary" onClick={onUpload}>Загрузить два файла</button>}
+        <button className="sign-out" onClick={onPlan}>Посмотреть прогноз</button>
+      </>}
+    </div>
     {data.receipt_count === 0 ? <p className="empty-state">За этот день чеков пока нет.</p> :
       <section className="report-box">
         <div className="report-box-title">

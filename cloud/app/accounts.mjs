@@ -2,7 +2,7 @@ import {teamAPI} from './team.mjs'
 
 // The only identity input is the principal resolved by the server session.
 // A browser-supplied account ID is a stale-tab guard, never a credential.
-const kinds = new Set(['receipts', 'cashier-shifts', 'visitors', 'service', 'recipes', 'stock', 'metrics'])
+const kinds = new Set(['cafe', 'receipts', 'cashier-shifts', 'visitors', 'service', 'recipes', 'stock', 'metrics'])
 const maxBytes = 8 * 1024 * 1024
 const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin' }
@@ -32,11 +32,22 @@ export async function readText(request, limit) {
   } catch { return null }
 }
 
-function validFile(text, format, received) {
-  if (format === 'text/csv') return text.includes('\n') && text.split('\n',1)[0].includes(',')
+function validFile(text, format, received, kind) {
+  if (format === 'text/csv' && kind !== 'cafe') return text.includes('\n') && text.split('\n',1)[0].includes(',')
   if (format !== 'application/json') return false
   try {
     const rows = JSON.parse(text)
+    if (kind === 'cafe') {
+      if (!Array.isArray(rows) || rows.length !== received) return false
+      const validId = id => typeof id === 'string' && id.trim().length > 0 && !id.includes('\0') && new TextEncoder().encode(id).length <= 128
+      const validTime = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value))
+      const firstShift = rows.findIndex(row => typeof row?.cashier_id === 'string')
+      return firstShift > 0 && rows.every((row,i) => row && Object.keys(row).length===3 && (i < firstShift
+        ? validId(row.external_id) && validTime(row.sold_at) && Number.isSafeInteger(row.amount_kopecks)
+          && row.amount_kopecks>0 && row.amount_kopecks<=2147483647
+        : validId(row.cashier_id) && validTime(row.starts_at) && validTime(row.ends_at)
+          && Date.parse(row.starts_at)<=Date.parse(row.ends_at) && row.starts_at!==row.ends_at))
+    }
     return Array.isArray(rows) && rows.length === received &&
       rows.every(row => row && typeof row === 'object' && !Array.isArray(row))
   } catch { return false }
@@ -65,7 +76,7 @@ async function append(request, db, owner, business, kind, now) {
       received > 5000 || inserted < 1 || inserted > received || !Number.isSafeInteger(base) || base < 0) return invalid()
   if (base !== business.version) return conflict()
   const file = await readText(request, maxBytes)
-  if (!file || !validFile(file.text, format, received)) return invalid()
+  if (!file || !validFile(file.text, format, received, kind)) return invalid()
   const id = crypto.randomUUID()
   // The version, owner and storage checks run inside the same transaction as the parts.
   // A losing writer inserts neither a journal row nor fragments.

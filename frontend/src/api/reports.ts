@@ -8,7 +8,9 @@ const hour = n.max(23)
 const salesHour = z.object({hour, receipt_count: n, revenue_kopecks: n})
 const interval = z.object({ starts_at: z.iso.datetime({offset:true}), ends_at: z.iso.datetime({offset:true}), additional_cashiers: n })
 const staffingHour = z.object({
-  hour, planning_receipts:n.nullable(), recommended_cashiers:n.nullable(), scheduled_min_cashiers:n,
+  hour, observed_days:n, recorded_receipts:n, scheduled_hours:z.number().nonnegative(),
+  samples:z.array(z.object({date:z.iso.date(), receipts:n})).nullable(),
+  planning_receipts:n.nullable(), recommended_cashiers:n.nullable(), scheduled_min_cashiers:n,
   additional_cashiers:n.nullable(), is_peak:z.boolean(), reinforcement_intervals:z.array(interval).nullable(),
 })
 const operationHour = z.object({
@@ -39,7 +41,18 @@ const schemas = {
     findings:z.array(z.object({hour,code:z.string(),action:z.string()})), hourly:hours(operationHour),
   }),
   workload: common.extend({hourly:hours(workloadHour)}),
-  staffing: common.extend({hourly:hours(staffingHour)}),
+  staffing: common.extend({
+    has_schedule:z.boolean(), baseline_days:n, history_dates:z.array(z.iso.date()).nullable().transform(d=>d??[]),
+    baseline_receipts_per_cashier_hour:z.number().positive().nullable(), hourly:hours(staffingHour),
+  }),
+  pilot: common.extend({
+    days:z.array(z.object({
+      date:z.iso.date(), cashier_hours:z.number().nonnegative(),
+      hourly:hours(z.object({hour, visitors:n.nullable(), receipts:n, cashier_hours:z.number().nonnegative(),
+        wait_samples:n, median_wait_seconds:z.number().nonnegative().nullable()})),
+    })).min(1).max(14),
+  }).refine(d => d.days.every((day,i) =>
+    Date.parse(d.date)-Date.parse(day.date)===(d.days.length-i-1)*86400000)),
   purchasing: common.extend({
     status:z.enum(['ready','partial','insufficient_history']),history_dates:z.array(z.string()),
     incomplete_dates:z.array(z.string()), no_sales_dates:z.array(z.string()),
@@ -55,9 +68,11 @@ const schemas = {
     baseline_mean:metric, baseline_days:n, anomaly:z.enum(['insufficient_history','high','low','normal']),
   }))}),
 }
+export const staffingSchema = schemas.staffing
 export const tabs = {
-  sales:['Продажи','daily'], menu:['Меню','menu'], operations:['Обслуживание','operations'],
+  sales:['Продажи','daily'],
   workload:['Нагрузка','cashier-workload'], staffing:['План смены','staffing-recommendations'],
+  pilot:['Проверка смен','pilot'], operations:['Обслуживание','operations'], menu:['Меню','menu'],
   purchasing:['Закупки','purchasing'],metrics:['Показатели','metrics'],
 } as const
 export type ReportTab = keyof typeof schemas

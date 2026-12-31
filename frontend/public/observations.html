@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+  <link rel="icon" href="data:,">
+  <title>Замеры в кафе · Crona</title>
+  <style>
+    * { box-sizing:border-box }
+    body { font:1rem/1.5 Arial,sans-serif; margin:0; color:#20394c; background:#efebdf }
+    main { max-width:42rem; margin:auto; padding:1.25rem }
+    header, .row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.6rem }
+    header { font-size:.92rem }
+    header strong { font-size:1.5rem; letter-spacing:-.06em }
+    h1 { font-size:clamp(1.7rem,5vw,2.4rem); letter-spacing:-.045em; margin:.8rem 0 }
+    h2 { font-size:1.1rem; margin:0 }
+    section { padding:1.15rem; background:#f9f8f3; border:1px solid #d5d0c5; border-radius:.8rem; margin:1rem 0 }
+    p { margin:.6rem 0 .9rem; font-size:.94rem }
+    button { font:inherit; font-weight:600; border-radius:.5rem; border:1px solid #aeb8bd; background:transparent; color:inherit; padding:.75rem; cursor:pointer; touch-action:manipulation; flex:1 1 auto }
+    button.main { background:#185344; border-color:#185344; color:white; flex-grow:3 }
+    button:disabled { opacity:.5; cursor:default }
+    button:focus-visible { outline:3px solid #bf6814; outline-offset:3px }
+    output { font-weight:600; color:#185344 }
+    #elapsed { font-size:2rem; font-variant-numeric:tabular-nums; margin:.5rem 0 }
+    #feedback { min-height:1.5em }
+  </style>
+</head>
+<body>
+<main>
+  <header><strong>Crona</strong><span id="clock"></span></header>
+  <h1>Замеры в кафе</h1>
+  <p>Одна точка, один наблюдатель. Считайте всех вошедших за полный час. Для замера очереди выберите нескольких гостей по одному, например каждого пятого. Имена и фото не нужны.</p>
+  <section>
+    <div class="row"><h2>Входы за сеанс</h2><output id="count">0</output></div>
+    <p>Отмечайте каждый вход один раз, даже если у гостя не будет заказа.</p>
+    <div class="row">
+      <button class="main" id="add">+1 вход</button>
+      <button id="undo" disabled>Отменить вход</button>
+    </div>
+  </section>
+  <section>
+    <div class="row"><h2>Очередь на кассе</h2><output id="samples">Замеров — 0</output></div>
+    <div id="elapsed">00:00</div>
+    <p id="feedback" role="status">Начните замер, когда гость встал в очередь. Вход отметьте отдельно.</p>
+    <div class="row">
+      <button class="main" id="step">Встал в очередь</button>
+      <button id="cancel" disabled>Сбросить замер</button>
+    </div>
+  </section>
+  <section>
+    <h2>Сохранить для Crona</h2>
+    <p>Скачайте оба файла до закрытия страницы. В «Импорте данных» выберите «Счётчики посетителей» и «Обслуживание» по очереди. Если входы уже считает другая система, загрузите только обслуживание.</p>
+    <div class="row">
+      <button id="visits" disabled>Входы CSV</button>
+      <button id="orders" disabled>Обслуживание CSV</button>
+    </div>
+    <p id="saved" role="status"></p>
+  </section>
+  <p>Записи хранятся в этой вкладке до перезагрузки. Скачанная копия страницы работает без интернета. Перед началом проверьте часы устройства. Для рабочих данных используйте свой кабинет на защищённом сервере или локальный запуск.</p>
+</main>
+<script>
+  'use strict'
+  const el=id=>document.getElementById(id)
+  const session='obs-'+Date.now()+'-'+Array.from(crypto.getRandomValues(new Uint32Array(2))).join('-')
+  const moscow=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'})
+  const format=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':')
+  const entries=[], samples=[]
+  let queued=null, started=null, serial=0, visitsSaved=0, serviceSaved=0
+  function tick(){
+    const now=Date.now()
+    el('clock').textContent=moscow.format(now)+' МСК'
+    el('elapsed').textContent=format(Math.max(0,now-(started??queued??now)))
+  }
+  function update(message){
+    el('count').textContent=entries.length
+    el('samples').textContent='Замеров — '+samples.length
+    el('undo').disabled=entries.length<=visitsSaved
+    el('step').textContent=queued===null?'Встал в очередь':started===null?'Начали обслуживать':'Закончили обслуживание'
+    el('cancel').disabled=queued===null
+    el('visits').disabled=!entries.length
+    el('orders').disabled=!samples.length||queued!==null
+    if(message) el('feedback').textContent=message
+    el('saved').textContent='Новых входов — '+(entries.length-visitsSaved)+'. Новых замеров — '+(samples.length-serviceSaved)+'.'
+    tick()
+  }
+  el('add').onclick=()=>{entries.push(['manual',session+'-v'+(++serial),new Date().toISOString(),1]);update()}
+  el('undo').onclick=()=>{if(entries.length>visitsSaved) entries.pop();update()}
+  el('cancel').onclick=()=>{queued=started=null;update('Текущий замер сброшен. Готовые записи сохранены в этой вкладке.')}
+  el('step').onclick=()=>{
+    const now=Date.now()
+    if(queued===null){
+      queued=now
+      update('Идёт ожидание. Отметьте начало обслуживания этого гостя.')
+    }else if(now<(started??queued)){
+      update('Часы устройства изменились. Сбросьте текущий замер и проверьте время.')
+    }else if(started===null){
+      started=now
+      update('Ожидание — '+format(started-queued)+'. Идёт обслуживание.')
+    }else if(now>started){
+      samples.push([session+'-s'+(samples.length+1),...[queued,started,now].map(t=>new Date(t).toISOString())])
+      const message='Ожидание — '+format(started-queued)+', обслуживание — '+format(now-started)+'. Можно начать следующий замер.'
+      queued=started=null
+      update(message)
+    }
+  }
+  function download(name,header,rows){
+    const text=header+'\r\n'+rows.map(row=>row.join(',')).join('\r\n')+'\r\n'
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}))
+    a.download='Crona-'+name+'-'+session+'.csv'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  }
+  el('visits').onclick=()=>{
+    download('visitors','source_id,external_id,observed_at,visitors',entries)
+    visitsSaved=entries.length
+    update()
+  }
+  el('orders').onclick=()=>{
+    download('service','receipt_id,queued_at,started_at,finished_at',samples)
+    serviceSaved=samples.length
+    update()
+  }
+  window.addEventListener('beforeunload',event=>{
+    if(queued!==null||entries.length>visitsSaved||samples.length>serviceSaved){
+      event.preventDefault()
+      event.returnValue=true
+    }
+  })
+  update()
+  setInterval(tick,500)
+</script>
+</body>
+</html>
