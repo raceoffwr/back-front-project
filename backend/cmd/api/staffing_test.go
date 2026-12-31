@@ -82,6 +82,9 @@ func TestStaffingRecommendationsWithPostgres(t *testing.T) {
 		r.BaselineDays != 4 || r.BaselineReceiptsPerCashierHour == nil || *r.BaselineReceiptsPerCashierHour != 2 {
 		t.Fatalf("unexpected report inputs: %+v", r)
 	}
+	if !r.HasSchedule || empty.HasSchedule || len(r.Hourly[10].Samples) != 4 || r.Hourly[10].Samples[0].Date != days[0] || r.Hourly[10].Samples[0].Receipts != 4 || r.Hourly[10].Samples[3].Receipts != 12 || r.Hourly[10].ScheduledHours != 1.75 || r.Hourly[17].RecordedReceipts != 15 {
+		t.Fatal("inconsistent evidence for staffing plan")
+	}
 	check := func(hour int, volume int64, required, scheduled, extra int, peak bool) {
 		t.Helper()
 		h := r.Hourly[hour]

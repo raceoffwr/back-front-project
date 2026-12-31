@@ -34,6 +34,11 @@ func previousWeekdays(target, today time.Time, weeks int) []string {
 }
 
 func (s *SalesRepository) StaffingRecommendations(ctx context.Context, businessID, date string) (models.StaffingRecommendations, error) {
+	return staffingPlan(ctx, s.db, businessID, date)
+}
+
+// For an import preview, db is the transaction containing the proposed shifts.
+func staffingPlan(ctx context.Context, db queryer, businessID, date string) (models.StaffingRecommendations, error) {
 	report := models.StaffingRecommendations{Date: date, Timezone: cashierTimezone}
 	target, err := time.Parse(time.DateOnly, date)
 	if err != nil {
@@ -45,7 +50,7 @@ func (s *SalesRepository) StaffingRecommendations(ctx context.Context, businessI
 	}
 	y, m, d := time.Now().In(zone).Date()
 	report.HistoryDates = comparableDates(target, time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-	facts, err := cashierHours(ctx, s.db, businessID, append([]string{date}, report.HistoryDates...), date)
+	facts, err := cashierHours(ctx, db, businessID, append([]string{date}, report.HistoryDates...), date)
 	if err != nil {
 		return report, err
 	}
@@ -55,12 +60,14 @@ func (s *SalesRepository) StaffingRecommendations(ctx context.Context, businessI
 
 func buildStaffingPlan(report *models.StaffingRecommendations, facts map[string][]cashierHour) {
 	var demand [24][]int64
+	var history [24][]models.DemandSample
 	var rates []float64
 	for _, date := range report.HistoryDates {
 		before := len(rates)
 		for _, h := range facts[date] {
 			if h.receipts > 0 || h.cashiers > 0 {
 				demand[h.hour] = append(demand[h.hour], h.receipts)
+				history[h.hour] = append(history[h.hour], models.DemandSample{Date: date, Receipts: h.receipts})
 			}
 			if h.minOnDuty > 0 && h.receipts > 0 {
 				rates = append(rates, float64(h.receipts)/h.hours)
@@ -79,7 +86,8 @@ func buildStaffingPlan(report *models.StaffingRecommendations, facts map[string]
 	var peak int64
 	for _, target := range facts[report.Date] {
 		samples := demand[target.hour]
-		h := models.StaffingHour{Hour: target.hour, ObservedDays: len(samples), ScheduledMinCashiers: target.minOnDuty}
+		report.HasSchedule = report.HasSchedule || target.cashiers > 0
+		h := models.StaffingHour{Samples: history[target.hour], RecordedReceipts: target.receipts, ScheduledHours: target.hours, Hour: target.hour, ObservedDays: len(samples), ScheduledMinCashiers: target.minOnDuty}
 		if len(samples) >= minObservedDays {
 			slices.Sort(samples)
 			// Nearest-rank upper quartile of comparable days.

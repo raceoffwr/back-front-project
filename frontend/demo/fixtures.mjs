@@ -44,7 +44,7 @@ export function generate(){
         const hour=index+8
         const n=Math.max(1,Math.round(base*[0.79,1,0.9][d])+((w*3+index*2+d)%5)-2)
         const peak=hour===12 || hour===13
-        if(!w) data.visitors.push({source_id:'entrance',external_id:date+'-'+hour,observed_at:time(date,hour),visitors:Math.ceil(n*1.35)+2})
+        if(w<=1) data.visitors.push({source_id:'entrance',external_id:date+'-'+hour,observed_at:time(date,hour),visitors:Math.ceil(n*1.35)+2})
         for(let i=0;i<n;i++) {
           const order=date+'-'+hour+'-'+i
           const pick=(i+hour*3+d+w)%10
@@ -54,9 +54,9 @@ export function generate(){
           const amount_kopecks=choices.reduce((sum,k)=>sum+menu[k][2],0)
           const start=120+Math.floor(i*3120/n)
           const duration=(peak?161:52)+(i*19+hour)%73
-          const wait=(peak?85:12)+(i*11)%38
+          const wait=(peak?85:12)+(i*11)%38+(w===1 && peak ? (d===0 ? -9 : 17) : 0)
           data.receipts.push({external_id:order,items,amount_kopecks,sold_at:time(date,hour,start+duration)})
-          if(!w) data.service.push({receipt_id:order,queued_at:time(date,hour,start-wait),started_at:time(date,hour,start),finished_at:time(date,hour,start+duration)})
+          if(w<=1) data.service.push({receipt_id:order,queued_at:time(date,hour,start-wait),started_at:time(date,hour,start),finished_at:time(date,hour,start+duration)})
         }
       }
     }

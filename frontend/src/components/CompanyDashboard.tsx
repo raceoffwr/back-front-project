@@ -6,6 +6,7 @@ import { messageFromError } from '../api/response'
 import Analytics from './Analytics'
 import ImportData from './ImportData'
 import './reports.css'
+import './cafe.css'
 
 const moscowDate = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -14,7 +15,7 @@ const today = () => moscowDate.format(new Date())
 const validDate = (date:string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
   new Date(date).toISOString().slice(0,10)===date && date>='0001-01-01'
 
-function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportTab }) {
+function ReportPanel({ id, date, tab, open, mayImport }: { id: string; date: string; tab: ReportTab; open:(tab:Tab)=>void; mayImport:boolean }) {
   const [report, setReport] = useState<Report | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -31,11 +32,12 @@ function ReportPanel({ id, date, tab }: { id: string; date: string; tab: ReportT
     <button onClick={() => { setError(''); setAttempt(n => n + 1) }}>Повторить</button>
   </div>
   if (!report) return <p className="empty-state" role="status">{cabinet?'Загружаем данные и рассчитываем отчёт…':publicDemo?'Готовим отчёт в браузере…':'Загружаем отчёт…'}</p>
-  return <Analytics report={report}/>
+  return <Analytics report={report} open={open} mayImport={mayImport}/>
 }
 
 const Team = lazy(()=>import('./Team'))
-type Tab = ReportTab | 'imports' | 'team'
+const CafeImport = lazy(()=>import('./CafeImport'))
+export type Tab = ReportTab | 'imports' | 'team' | 'cafe'
 export default function CompanyDashboard({ businessId, name, admin, role }: { businessId: string; name?: string; admin:boolean; role?:BusinessRole }) {
   const example=(publicDemo || review) && businessId===exampleId
   const [date, setDate] = useState(() => {
@@ -43,14 +45,26 @@ export default function CompanyDashboard({ businessId, name, admin, role }: { bu
     if (review && !/^2026-12-0[678]$/.test(date)) return exampleDate
     return validDate(date)?date:example?exampleDate:today()
   })
-  const [selected, setTab] = useState<Tab>('sales')
+  const [selected, setTab] = useState<Tab>(() => {
+    const target=new URLSearchParams(location.search).get('report')
+    return target && Object.hasOwn(tabs,target) ? target as ReportTab : 'sales'
+  })
   const mayImport=!cabinet || role==='owner' || role==='editor'
-  const tab = (selected==='imports' && !mayImport) || (selected==='team' && role!=='owner') ? 'sales' : selected
+  const tab = ((selected==='imports' || selected==='cafe') && !mayImport) || (selected==='team' && role!=='owner') ? 'sales' : selected
   const [version,setVersion]=useState(0)
+  function switchView(next:Tab) {
+    setTab(next)
+    window.scrollTo(0,0)
+  }
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => { heading.current?.focus() }, [])
   useEffect(() => {
-    document.title = `${tab==='team'?'Сотрудники':tab==='imports'?'Импорт':tabs[tab][0]} · ${name || 'Компания'} · CRONA`
+    const url=new URL(location.href)
+    if(url.searchParams.has('report') && url.searchParams.get('report')!==tab){
+      url.searchParams.delete('report')
+      window.history.replaceState(null,'',url)
+    }
+    document.title = `${tab==='team'?'Сотрудники':tab==='cafe'?'Чеки и смены':tab==='imports'?'Импорт':tabs[tab][0]} · ${name || 'Компания'} · CRONA`
     return () => { document.title = 'Компании · CRONA' }
   }, [name, tab])
   useEffect(()=>{
@@ -65,17 +79,18 @@ export default function CompanyDashboard({ businessId, name, admin, role }: { bu
       {admin ? <a className="back-link" href="#businesses">Все компании</a> : <span className="eyebrow">Отчёты компании</span>}
       <div className="company-actions">
         {role && <strong className="role-label">{roleNames[role]}</strong>}
-        {tab==='imports'||tab==='team'
+        {tab==='imports'||tab==='team'||tab==='cafe'
           ? <button className="sign-out" onClick={()=>setTab('sales')}>К отчётам</button>
           : <>
             {cabinet && role==='owner' && <button className="sign-out" onClick={()=>setTab('team')}>Сотрудники</button>}
+            {mayImport && <button className="sign-out" onClick={()=>setTab('cafe')}>Чеки и смены</button>}
             {mayImport && <button className="sign-out" onClick={()=>setTab('imports')}>Импорт данных</button>}
           </>}
       </div>
     </div>
     <div className="dashboard-heading">
       <h1 ref={heading} tabIndex={-1}>{name || 'Отчёты компании'}</h1>
-      {tab!=='imports' && tab!=='team' && <div className="date-tools">
+      {tab!=='imports' && tab!=='team' && tab!=='cafe' && <div className="date-tools">
         {review ? <span className="report-date">Дата отчёта · Москва</span> : <label className="report-date">Дата отчёта · Москва
           <input type="date" min="0001-01-01" max="9999-12-31" value={date} onChange={event => setDate(event.target.value)} />
         </label>}
@@ -86,12 +101,15 @@ export default function CompanyDashboard({ businessId, name, admin, role }: { bu
       </div>}
     </div>
     {tab==='team' ? <Suspense fallback={<p>Загружаем сотрудников…</p>}><Team id={businessId}/></Suspense> :
-      tab==='imports' ? <ImportData id={businessId}/> : <>
+      tab==='cafe' ? <Suspense fallback={<p>Открываем форму…</p>}>
+        <CafeImport id={businessId} date={validDate(date)?date:today()} example={example}
+          onPlan={target=>{setDate(target);switchView('staffing')}}/>
+      </Suspense> : tab==='imports' ? <ImportData id={businessId} openCafe={()=>switchView('cafe')}/> : <>
       <div className="report-tabs" role="group" aria-label="Выбор отчёта">
         {(Object.keys(tabs) as ReportTab[]).map(t=>
           <button key={t} type="button" aria-pressed={tab===t} onClick={()=>setTab(t)}>{tabs[t][0]}</button>)}
       </div>
-      {validDate(date) ? <ReportPanel key={`${tab}/${date}/${version}`} id={businessId} date={date} tab={tab} />
+      {validDate(date) ? <ReportPanel key={`${tab}/${date}/${version}`} id={businessId} date={date} tab={tab} open={switchView} mayImport={mayImport} />
         : <p className="empty-state">Выберите дату отчёта.</p>}
     </>}
   </main>

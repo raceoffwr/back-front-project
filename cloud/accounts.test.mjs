@@ -275,3 +275,22 @@ test('A restored cloud backup starts on the standalone server and requires fresh
     } finally {recovered.sqlite.close()}
   } finally {sqlite.close();rmSync(dir,{recursive:true,force:true})}
 })
+
+test('A paired cafe upload has one journal position and requires both types in order',async()=>{
+  const {call,register,create}=fixture()
+  const owner=await register('manager')
+  const root=await create(owner)
+  const receipt={external_id:'p01',sold_at:'2026-12-07T12:15:00+03:00',amount_kopecks:5000}
+  const shift={cashier_id:'a',starts_at:'2026-12-07T12:00:00+03:00',ends_at:'2026-12-07T13:00:00+03:00'}
+  const metadata={...headers,'X-Crona-Received':'2','X-Crona-Inserted':'2'}
+  for(const rows of [[shift,receipt],[receipt,receipt],[shift,shift],[receipt,null],[receipt,{}]]) {
+    assert.equal((await call(owner,root+'/cafe',JSON.stringify(rows),metadata)).status,400)
+  }
+  const combined=JSON.stringify([receipt,shift])
+  const result=await call(owner,root+'/cafe',combined,metadata)
+  assert.equal(result.status,201)
+  const {imports}=await (await call(owner,root)).json()
+  assert.equal(imports.length,1)
+  assert.equal(imports[0].kind,'cafe')
+  assert.equal(await (await call(owner,root+'/'+imports[0].id)).text(),combined)
+})

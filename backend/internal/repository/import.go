@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/raceoffwr/back-front-project/backend/internal/models"
 )
 
 type ImportConflict struct {
@@ -34,7 +35,17 @@ var importTables = map[string]importTable{
 	"metrics":        {"metric_points", "business_id, source_id, metric, observed_at"},
 }
 
+// CafeBatch keeps both CSV files in a single transaction and journal entry.
+type CafeBatch struct {
+	PreviewDate string
+	Receipts    []models.Receipt
+	Shifts      []models.CashierShift
+}
+
 type ImportResult struct {
+	Plan           *models.StaffingRecommendations
+	NewReceipts    int64
+	NewShifts      int64
 	New            int64
 	RevenueKopecks *int64
 }
@@ -42,16 +53,57 @@ type ImportResult struct {
 // Preview and save use the same unique constraints and conflict checks. Only
 // a real import can append to the history and commit the transaction.
 func (s *SalesRepository) Import(ctx context.Context, id, kind string, records any, received int, preview bool) (*ImportResult, error) {
-	spec, ok := importTables[kind]
-	if !ok {
-		return nil, errors.New("unknown import type")
-	}
 	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(context.Background())
+	var result *ImportResult
+	if kind == "cafe" {
+		pair, ok := records.(CafeBatch)
+		if !ok || len(pair.Receipts) == 0 || len(pair.Shifts) == 0 || len(pair.Shifts)+len(pair.Receipts) != received {
+			return nil, errors.New("invalid cafe batch")
+		}
+		result, err = insertBatch(ctx, tx, id, "receipts", pair.Receipts, preview)
+		if err != nil {
+			return nil, fmt.Errorf("Чеки. %w", err)
+		}
+		shifts, err := insertBatch(ctx, tx, id, "cashier-shifts", pair.Shifts, preview)
+		if err != nil {
+			return nil, fmt.Errorf("Смены. %w", err)
+		}
+		result.NewReceipts, result.NewShifts = result.New, shifts.New
+		result.New += shifts.New
+		if preview && pair.PreviewDate != "" {
+			plan, err := staffingPlan(ctx, tx, id, pair.PreviewDate)
+			if err != nil {
+				return nil, err
+			}
+			result.Plan = &plan
+		}
+	} else {
+		result, err = insertBatch(ctx, tx, id, kind, records, preview)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if preview {
+		return result, tx.Rollback(ctx)
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO import_history(business_id,kind,received,inserted)
+ VALUES ($1,$2,$3,$4)`, id, kind, received, result.New)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.Commit(ctx)
+}
 
+func insertBatch(ctx context.Context, tx pgx.Tx, id, kind string, records any, preview bool) (*ImportResult, error) {
+	spec, ok := importTables[kind]
+	if !ok {
+		return nil, errors.New("unknown import type")
+	}
+	var err error
 	source := fmt.Sprintf(`
 		WITH incoming AS (
 			SELECT row_no, entry AS item
@@ -95,15 +147,7 @@ func (s *SalesRepository) Import(ctx context.Context, id, kind string, records a
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if preview {
-		return result, tx.Rollback(ctx)
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO import_history(business_id,kind,received,inserted)
- VALUES ($1,$2,$3,$4)`, id, kind, received, result.New)
-	if err != nil {
-		return nil, err
-	}
-	return result, tx.Commit(ctx)
+	return result, nil
 }
 
 type ImportEntry struct {

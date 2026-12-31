@@ -67,7 +67,7 @@ export async function previewRequest(path:string, options:RequestInit, company?:
   const id=++serial
   options.signal?.throwIfAborted()
   const engine=getWorker()
-  if(method!=='GET' && !path.endsWith('/preview')) changed=true
+  if(method!=='GET' && !path.split('?',1)[0].endsWith('/preview')) changed=true
   return new Promise<Response>((resolve,reject)=>{
     const timer=window.setTimeout(stopWorker,90000)
     pending.set(id,{resolve,reject,timer})

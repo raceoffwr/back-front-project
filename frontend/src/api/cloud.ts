@@ -133,7 +133,7 @@ async function report(path:string, options:RequestInit, owner:string):Promise<Re
     const result = await previewRequest(path,options,business)
     // The preview transaction has already rolled back in the local Go engine.
     // Never append the file to the remote journal or advance its version.
-    if (!write || !result.ok || path.endsWith('/preview')) return result
+    if (!write || !result.ok || path.split('?',1)[0].endsWith('/preview')) return result
     const {inserted,duplicates} = await result.clone().json()
     if (!inserted) return result
     checkSession()

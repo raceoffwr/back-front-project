@@ -1,3 +1,5 @@
+import type { Tab } from './CompanyDashboard'
+import PilotReport from './PilotReport'
 import type { ReactNode } from 'react'
 import type { Reports, Report } from '../api/reports'
 import { hourLabel } from './reportTime'
@@ -67,10 +69,11 @@ function Purchasing({data:d}:{data:Reports['purchasing']}) {
   </>
 }
 
-export default function Analytics({report}:{report:Report}) {
+export default function Analytics({report, open, mayImport}:{report:Report;open:(tab:Tab)=>void;mayImport:boolean}) {
   switch(report.tab) {
-    case 'sales': return <SalesReport data={report.data}/>
-    case 'staffing': return <StaffingReport data={report.data}/>
+    case 'sales': return <SalesReport data={report.data} onPlan={()=>open('staffing')} onUpload={mayImport?()=>open('cafe'):undefined}/>
+    case 'staffing': return <StaffingReport data={report.data} onPilot={()=>open('pilot')} onUpload={mayImport?()=>open('cafe'):undefined}/>
+    case 'pilot': return <PilotReport data={report.data} onImport={mayImport?()=>open('imports'):undefined}/>
     case 'purchasing': return <Purchasing data={report.data}/>
     case 'operations': return <Operations data={report.data}/>
     case 'menu': {

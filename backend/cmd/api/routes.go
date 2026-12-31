@@ -61,6 +61,7 @@ func authenticatedRouter(pool *pgxpool.Pool, keys accessKeys) *http.ServeMux {
 	register("POST /api/businesses/{id}/imports/{kind}", salesHandler.Import)
 	register("POST /api/businesses/{id}/imports/{kind}/preview", salesHandler.PreviewImport)
 	register("GET /api/businesses/{id}/imports", salesHandler.ImportHistory)
+	register("GET /api/businesses/{id}/analytics/pilot", salesHandler.Pilot)
 	register("GET /api/businesses/{id}/analytics/operations", salesHandler.Operations)
 	register("GET /api/businesses/{id}/analytics/metrics", salesHandler.Metrics)
 	register("GET /api/businesses/{id}/analytics/purchasing", salesHandler.Purchasing)

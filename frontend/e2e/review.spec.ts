@@ -32,8 +32,8 @@ test('Тестовый вход, отчёты и выход без доступ�
   await button.click()
   await expect(page.locator('.report-stats')).toContainText('166',{timeout:15000})
   await expect(page.getByText('Наблюдатель',{exact:true})).toBeVisible()
-  await expect(page.getByRole('button',{name:/Сотрудники|Импорт данных/})).toHaveCount(0)
-  for (const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
+  await expect(page.getByRole('button',{name:/Сотрудники|Импорт данных|Чеки и смены/})).toHaveCount(0)
+  for (const [tab,text] of [['Меню','Латте'],['Обслуживание','На что обратить внимание'],['Нагрузка','Человеко-часы'],['План смены','План по часам'],['Проверка смен','Как менялось ожидание в очереди'],['Закупки','Молоко'],['Показатели','Выше нормы']]){
     await page.getByRole('button',{name:tab,exact:true}).click()
     await expect(page.getByText(text,{exact:true})).toBeVisible()
   }

@@ -44,7 +44,7 @@ if (localAccounts && !base && process.env.CRONA_REVIEW_FILE) {
   assets.set('/review',assets.get('/index.html'))
 }
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript',
-  '.json':'application/json','.png':'image/png','.txt':'text/plain; charset=utf-8'}
+  '.csv':'text/csv; charset=utf-8','.json':'application/json','.png':'image/png','.txt':'text/plain; charset=utf-8'}
 
 let saving=false
 async function copyDatabase(force=false) {

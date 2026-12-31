@@ -36,7 +36,7 @@ function PreviewSummary({result}:{result:Preview}) {
   </section>
 }
 
-export default function ImportData({id}:{id:string}) {
+export default function ImportData({id,openCafe}:{id:string;openCafe:()=>void}) {
   const [kind,setKind]=useState<Kind>('receipts')
   const [notice,setNotice]=useState('')
   const [action,setAction]=useState<'check'|'save'|null>(null)
@@ -91,7 +91,7 @@ export default function ImportData({id}:{id:string}) {
   }
   return <>
     <section className="report-box">
-      <div className="report-box-title"><h2>Загрузка данных</h2><span className="report-note">CSV или JSON · до 5 000 записей и 8 МиБ</span></div>
+      <div className="report-box-title"><h2>Загрузка данных</h2><button className="sign-out" onClick={openCafe}>Загрузить чеки и смены вместе</button><span className="report-note">CSV или JSON · до 5 000 записей и 8 МиБ</span></div>
       {publicDemo && <p className="report-note">
         Используйте учебные данные. Первая проверка или загрузка может занять несколько секунд. Изменения исчезнут после перезагрузки.
         {kind === 'receipts' && <> <a className="sample-receipt" download href="/example-receipt.json">Скачать пример чека за 7 декабря 2026 года</a></>}
@@ -120,7 +120,7 @@ export default function ImportData({id}:{id:string}) {
         <button className="sign-out" onClick={()=>setRefresh(n=>n+1)}>Обновить</button></div>
       {historyError ? <p role="alert">{historyError}</p> : !history ? <p>Загружаем историю…</p> : !history.length ? <p>Загрузок ещё нет.</p> :
         <Table title="История импорта" columns={['Время, МСК','Тип','Получено','Добавлено','Повторы']} rows={history.map(h=>[
-          clock.format(new Date(h.imported_at)),formats[h.kind as Kind]?.[0]??h.kind,
+          clock.format(new Date(h.imported_at)),h.kind==='cafe'?'Чеки и смены':formats[h.kind as Kind]?.[0]??h.kind,
           <><span className="mobile-count">Получено</span>{h.received}</>,
           <><span className="mobile-count">Добавлено</span>{h.inserted}</>,
           <><span className="mobile-count">Повторы</span>{h.received-h.inserted}</>,

@@ -3,6 +3,7 @@ package models
 import "time"
 
 type StaffingRecommendations struct {
+	HasSchedule                    bool           `json:"has_schedule"`
 	Date                           string         `json:"date"`
 	Timezone                       string         `json:"timezone"`
 	HistoryDates                   []string       `json:"history_dates"`
@@ -17,7 +18,15 @@ type ReinforcementInterval struct {
 	AdditionalCashiers int       `json:"additional_cashiers"`
 }
 
+type DemandSample struct {
+	Date     string `json:"date"`
+	Receipts int64  `json:"receipts"`
+}
+
 type StaffingHour struct {
+	Samples                []DemandSample          `json:"samples"`
+	RecordedReceipts       int64                   `json:"recorded_receipts"`
+	ScheduledHours         float64                 `json:"scheduled_hours"`
 	Hour                   int                     `json:"hour"`
 	ObservedDays           int                     `json:"observed_days"`
 	PlanningReceipts       *int64                  `json:"planning_receipts"`
