@@ -1,48 +1,36 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Staffing } from '../api/reports'
-import { hourLabel } from './reportTime'
+import { dayLabel, numberLabel, localClock, windowLabel } from './reportTime'
+import { scenario } from '../assistant/plan'
+import ShiftAssistant from './ShiftAssistant'
 
-const clock=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
-export function localClock(instant:string){
-  const full=clock.format(new Date(instant))
-  const fraction=instant.match(/\.(\d+)/)?.[1]
-  return fraction ? full+','+fraction : full.replace(/:00$/,'')
-}
-export const numberLabel=(value:number)=>value.toLocaleString('ru-RU',{maximumFractionDigits:2})
-export const dayLabel=(date:string)=>new Date(date).toLocaleDateString('ru-RU',{timeZone:'UTC',day:'2-digit',month:'2-digit'})
-export const windowLabel=(hour:number)=>hourLabel(hour)+'–'+hourLabel(hour+1)
-
-// The same hourly forecast is used throughout the hour. Only the staffing
-// changes at a shift boundary. Limit the scenario, never the source forecast.
 export function PlanFocus({data,onUpload}:{data:Staffing; onUpload?:()=>void}){
+  const questionField=useRef<HTMLInputElement>(null)
+  useEffect(()=>{
+    if(new URLSearchParams(location.search).get('assistant')==='1'){
+      questionField.current?.scrollIntoView({block:'center'})
+    }
+  },[])
   const [hour,setHour]=useState(()=>data.hourly.find(h=>h.is_peak)?.hour ??
     data.hourly.find(h=>h.recommended_cashiers!==null)?.hour ?? 12)
   const [limit,setLimit]=useState('')
   const [price,setPrice]=useState('')
-  const h=data.hourly[hour]
-  const required=h.recommended_cashiers
-  const baseline=data.baseline_receipts_per_cashier_hour
-  const capacity=/^[1-9]\d{0,2}$/.test(limit)?Number(limit):null
-  const wage=price && /^\d{1,6}([.,]\d{1,2})?$/.test(price)?Number(price.replace(',','.')):null
-  const invalid=(!!limit && !capacity) || (!!price && (wage===null || wage<=0))
-  const target=required===null?null:Math.min(capacity??required,required)
-  const intervals=(h.reinforcement_intervals??[]).map(span=>{
-    const current=required!-span.additional_cashiers
-    const extra=Math.max(0,target!-current)
-    const duration=(Date.parse(span.ends_at)-Date.parse(span.starts_at))/60000
-    return {...span,current,extra,duration}
-  })
-  const minutes=intervals.reduce((sum,i)=>sum+i.duration*i.extra,0)
+  const {h,required,baseline,capacity,wage,invalid,intervals,minutes,hasPlan}=scenario(data,hour,limit,price)
   const samples=h.samples??[]
   const sorted=samples.map(s=>s.receipts).sort((a,b)=>a-b)
-  const hasPlan=data.has_schedule && h.scheduled_hours>0
   return <section className="plan-focus report-box" aria-label="Разбор часа">
     <div className="focus-head">
       <div><span className="eyebrow">{h.is_peak?'Пик по прогнозу':'Расчёт на час'}</span>
         <h2>{required===null?'Нужно больше данных': 'Кассиров по расчёту — '+required}</h2></div>
+      <div className="focus-controls">
+      <button type="button" className="sign-out" onClick={()=>{
+        const field=questionField.current
+        field?.focus({preventScroll:true})
+        field?.scrollIntoView({block:'center'})
+      }}>Спросить ИИ</button>
       <label>Час по Москве<select value={hour} onChange={e=>setHour(Number(e.target.value))}>
         {data.hourly.map(row=><option key={row.hour} value={row.hour}>{windowLabel(row.hour)}{row.is_peak?' · пик':''}</option>)}
-      </select></label>
+      </select></label></div>
     </div>
     <div className="focus-numbers">
       <div>Чеки по прогнозу<strong>{h.planning_receipts??'—'}</strong></div>
@@ -87,5 +75,7 @@ export function PlanFocus({data,onUpload}:{data:Staffing; onUpload?:()=>void}){
         <p>Обычная нагрузка — медиана числа чеков на человеко-час за часы без перерывов в работе кассы. Чеки за выбранную дату в прогноз не входят. Ноль пробитых чеков также возможен до загрузки продаж. Внутри часа прогноз один, меняется только график. Время ожидания измеряется отдельно.</p>
       </details>
     </>}
+    <ShiftAssistant field={questionField} key={JSON.stringify([data.date,hour,limit,price])}
+      data={data} hour={hour} limit={limit} price={price} onHour={setHour}/>
   </section>
 }

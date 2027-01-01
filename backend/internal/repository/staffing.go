@@ -10,6 +10,7 @@ import (
 )
 
 const historyWeeks = 4
+const estimateWeeks = 8
 const minObservedDays = 2
 
 // Dates use calendar-day values at UTC midnight; "today" is the Moscow calendar date.
@@ -49,12 +50,14 @@ func staffingPlan(ctx context.Context, db queryer, businessID, date string) (mod
 		return report, err
 	}
 	y, m, d := time.Now().In(zone).Date()
-	report.HistoryDates = comparableDates(target, time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
-	facts, err := cashierHours(ctx, db, businessID, append([]string{date}, report.HistoryDates...), date)
+	history := previousWeekdays(target, time.Date(y, m, d, 0, 0, 0, 0, time.UTC), estimateWeeks)
+	report.HistoryDates = history[:min(historyWeeks, len(history))]
+	facts, err := cashierHours(ctx, db, businessID, append([]string{date}, history...), date)
 	if err != nil {
 		return report, err
 	}
 	buildStaffingPlan(&report, facts)
+	estimateReceiptDemand(&report, history, target, facts)
 	return report, nil
 }
 
@@ -131,4 +134,36 @@ func reinforcementIntervals(required int, coverage []coveragePeriod) []models.Re
 		})
 	}
 	return intervals
+}
+
+// Use closed weeks in chronological order, keeping gaps and excluding the
+// target. A shift with no sales is a measured zero, unlike a missing hour.
+func estimateReceiptDemand(report *models.StaffingRecommendations, dates []string, target time.Time, facts map[string][]cashierHour) {
+	var series [24][]demandSample
+	for i := len(dates) - 1; i >= 0; i-- {
+		day, err := time.Parse(time.DateOnly, dates[i])
+		if err != nil || !day.Before(target) {
+			continue
+		}
+		week := (day.Unix() - target.Unix()) / (7 * 86400)
+		for _, hour := range facts[dates[i]] {
+			if hour.cashiers == 0 && hour.receipts == 0 {
+				continue
+			}
+			series[hour.hour] = append(series[hour.hour], demandSample{week: float64(week), portions: float64(hour.receipts)})
+		}
+	}
+	for i := range report.Hourly {
+		h := &report.Hourly[i]
+		observations := series[h.Hour]
+		// Suppress stale series and distant extrapolations.
+		if h.PlanningReceipts == nil || len(observations) < 4 || observations[len(observations)-1].week < -2 {
+			continue
+		}
+		count, model, mae := fitDemand(observations)
+		h.Estimate = &models.DemandEstimate{
+			Method: model, Receipts: count, Observations: len(observations),
+			ValidationDays: len(observations) - 2, MeanAbsoluteError: *mae,
+		}
+	}
 }

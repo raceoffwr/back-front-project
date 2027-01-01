@@ -39,3 +39,34 @@ func TestStaffingNeedsReliableShiftHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestDemandEstimateUsesPastOnlyAndKeepsPlanningTarget(t *testing.T) {
+	day := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	history := previousWeekdays(day, day, 8)
+	facts := map[string][]cashierHour{}
+	for i, date := range history {
+		facts[date] = []cashierHour{{hour: 11, receipts: int64(32 - 3*i)}, {hour: 12, receipts: 10}, {hour: 14, cashiers: 1}}
+		if i < 3 {
+			facts[date] = append(facts[date], cashierHour{hour: 13, receipts: 3})
+		}
+		if i >= 3 {
+			facts[date] = append(facts[date], cashierHour{hour: 15, receipts: 8})
+		}
+	}
+	target := day.Format(time.DateOnly)
+	facts[target] = []cashierHour{{hour: 11, receipts: 500}, {hour: 12}, {hour: 13}, {hour: 14}, {hour: 15}}
+	report := models.StaffingRecommendations{Date: target, HistoryDates: history[:4]}
+	buildStaffingPlan(&report, facts)
+	original := *report.Hourly[0].PlanningReceipts
+	estimateReceiptDemand(&report, append([]string{target}, history...), day, facts)
+	trend, flat := report.Hourly[0].Estimate, report.Hourly[1].Estimate
+	if trend == nil || trend.Method != "ridge_trend" || trend.Receipts != 34 || trend.Observations != 8 || trend.ValidationDays != 6 || trend.MeanAbsoluteError <= 0 || *report.Hourly[0].PlanningReceipts != original {
+		t.Fatalf("trend: %+v", trend)
+	}
+	if flat == nil || flat.Method != "mean" || flat.Receipts != 10 || flat.MeanAbsoluteError != 0 {
+		t.Fatalf("constant: %+v", flat)
+	}
+	if report.Hourly[2].Estimate != nil || report.Hourly[3].Estimate == nil || report.Hourly[3].Estimate.Receipts != 0 || report.Hourly[4].Estimate != nil {
+		t.Fatal("missing, zero or stale observations misclassified")
+	}
+}

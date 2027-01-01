@@ -23,7 +23,18 @@ type DemandSample struct {
 	Receipts int64  `json:"receipts"`
 }
 
+// DemandEstimate describes a point forecast. It is separate from the
+// upper-quartile staffing target and never changes the roster.
+type DemandEstimate struct {
+	Method            string  `json:"method"`
+	Receipts          int64   `json:"receipts"`
+	Observations      int     `json:"observations"`
+	ValidationDays    int     `json:"validation_days"`
+	MeanAbsoluteError float64 `json:"mean_absolute_error"`
+}
+
 type StaffingHour struct {
+	Estimate               *DemandEstimate         `json:"estimate"`
 	Samples                []DemandSample          `json:"samples"`
 	RecordedReceipts       int64                   `json:"recorded_receipts"`
 	ScheduledHours         float64                 `json:"scheduled_hours"`

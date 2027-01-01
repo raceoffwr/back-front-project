@@ -8,6 +8,10 @@ const hour = n.max(23)
 const salesHour = z.object({hour, receipt_count: n, revenue_kopecks: n})
 const interval = z.object({ starts_at: z.iso.datetime({offset:true}), ends_at: z.iso.datetime({offset:true}), additional_cashiers: n })
 const staffingHour = z.object({
+  estimate:z.object({
+    method:z.enum(['mean','ridge_trend']), receipts:n, observations:n.min(4).max(8),
+    validation_days:n.min(2).max(6), mean_absolute_error:z.number().nonnegative(),
+  }).refine(e=>e.observations===e.validation_days+2).nullish(),
   hour, observed_days:n, recorded_receipts:n, scheduled_hours:z.number().nonnegative(),
   samples:z.array(z.object({date:z.iso.date(), receipts:n})).nullable(),
   planning_receipts:n.nullable(), recommended_cashiers:n.nullable(), scheduled_min_cashiers:n,

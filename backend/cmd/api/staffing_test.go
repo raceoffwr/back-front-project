@@ -97,6 +97,9 @@ func TestStaffingRecommendationsWithPostgres(t *testing.T) {
 	check(8, 0, 1, 0, 1, false)
 	check(9, 2, 1, 1, 0, false)
 	check(10, 6, 3, 1, 2, true)
+	if e := r.Hourly[10].Estimate; e == nil || e.Observations != 4 || e.ValidationDays != 2 || e.Receipts > 12 || r.Hourly[17].Estimate != nil {
+		t.Fatalf("unexpected demand estimate: %+v", e)
+	}
 	check(11, 2, 1, 1, 0, false)
 	if h := r.Hourly[17]; h.ObservedDays != 1 || h.PlanningReceipts != nil || h.RecommendedCashiers != nil || h.IsPeak {
 		t.Errorf("unreliable hour: %+v", h)

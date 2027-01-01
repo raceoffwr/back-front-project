@@ -21,7 +21,7 @@ finish() {
   rm -rf "$tmp"
 }
 trap finish EXIT
-(cd frontend && npm ci --no-fund --no-audit && npm run build)
+(cd frontend && npm ci --no-fund --no-audit && npm run test:assistant && npm run build)
 (cd backend && go run ./cmd/migrate && go vet ./... && go test -race -v -count=1 ./... && go build -o "$tmp/api" ./cmd/api)
 python3 -B -m unittest discover -s backend/examples
 psql -X -v ON_ERROR_STOP=1 -c "INSERT INTO businesses(id,name) VALUES ('11111111-1111-4111-8111-111111111111', 'Проверка роли')"

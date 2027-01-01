@@ -1,0 +1,69 @@
+.shift-assistant {
+  margin-top:1.35rem;
+  padding:clamp(.9rem,2vw,1.35rem);
+  border-radius:10px;
+  background:#e9eff3;
+  color:#1e394a;
+}
+.assistant-heading,.assistant-actions,.assistant-prompts,.shift-assistant form {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+.assistant-heading { justify-content:space-between; }
+.assistant-heading span { font-size:.84rem; color:#405c6a; }
+.plan-focus .assistant-heading h3 { margin:0; font-size:1.2rem; }
+.plan-focus .assistant-hint { margin:.4rem 0 .85rem; }
+.shift-assistant input {
+  flex:1 1 18rem;
+  height:3rem;
+  min-width:0;
+  border:1px solid #96aeb9;
+  border-radius:7px;
+  background:#fff;
+  color:#1c324a;
+  padding:0 .9rem;
+  font:inherit;
+  font-size:1rem;
+}
+.shift-assistant .primary { flex:0 1 auto; height:3rem; padding:.7rem 1.2rem; }
+.shift-assistant button:disabled { opacity:.62; cursor:default; }
+.assistant-prompts { margin-top:.8rem; }
+.assistant-prompts button, .assistant-actions button {
+  background:transparent;
+  color:#224e63;
+  font-size:.875rem;
+  font-weight:500;
+  border:1px solid #b5c8d1;
+  border-radius:6px;
+  padding:.55rem .7rem;
+  text-align:left;
+}
+.assistant-actions button { padding:0; border:0; text-decoration:underline; text-underline-offset:.2rem; }
+.assistant-actions { gap:1.15rem; margin-top:.85rem; }
+.assistant-prompts button:not(:disabled):hover { background:#fff; }
+.assistant-reply {
+  margin-top:1rem;
+  padding:1rem 1.15rem;
+  border-left:3px solid #23675d;
+  background:#fdfefc;
+  border-radius:0 7px 7px 0;
+  overflow-wrap:anywhere;
+}
+.plan-focus .assistant-reply p { margin:.5rem 0; }
+#assistant-local { margin:.85rem 0 0; color:#45606f; font-size:.82rem; max-width:none; }
+@media (max-width:640px) {
+  .shift-assistant .primary { flex:1 1 100%; }
+  .assistant-prompts { gap:.45rem; }
+  .assistant-prompts button { flex:1 1 8rem; align-self:stretch; min-height:2.7rem; }
+  .assistant-reply { padding:.9rem; }
+  .shift-assistant input { padding:0 .6rem; }
+}
+.focus-controls { display:flex; align-items:flex-end; flex-wrap:wrap; gap:.75rem; }
+.focus-controls .sign-out { height:2.8rem; color:#155645; background:#e4ede7; border-color:#afcbbf; }
+@media (max-width:640px) {
+  .focus-controls { flex-direction:row-reverse; justify-content:space-between; width:100%; }
+  .focus-controls label { flex:1 1 8rem; }
+  .focus-controls select { max-width:100%; width:100%; }
+}
