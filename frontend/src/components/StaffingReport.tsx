@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { Staffing } from '../api/reports'
-import { hourLabel } from './reportTime'
+import { hourLabel, localClock } from './reportTime'
 
-import { PlanFocus, localClock } from './PlanFocus'
+import { PlanFocus } from './PlanFocus'
 
 export default function StaffingReport({ data, onPilot, onUpload }: { data: Staffing; onPilot:()=>void; onUpload?:()=>void }) {
   const [shortagesOnly, setShortagesOnly] = useState(false)

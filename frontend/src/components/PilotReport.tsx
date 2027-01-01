@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Reports } from '../api/reports'
-import { dayLabel, numberLabel, windowLabel } from './PlanFocus'
+import { dayLabel, numberLabel, windowLabel } from './reportTime'
 import { publicDemo, review } from '../api/transport'
 
 type Day=Reports['pilot']['days'][number]

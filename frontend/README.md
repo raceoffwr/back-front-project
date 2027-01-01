@@ -30,7 +30,7 @@ python3 -m http.server 51986 --bind 127.0.0.1 --directory dist
 Проверка в другом терминале из каталога `frontend` с установленным Chrome
 
 ```sh
-CRONA_PUBLIC_TEST=1 CRONA_TEST_CHANNEL=chrome CRONA_TEST_URL=http://127.0.0.1:51986 npm run test:e2e -- public.spec.ts pilot.spec.ts
+CRONA_PUBLIC_TEST=1 CRONA_TEST_CHANNEL=chrome CRONA_TEST_URL=http://127.0.0.1:51986 npm run test:e2e -- public.spec.ts pilot.spec.ts assistant.spec.ts
 ```
 
 ## Запуск с сервером Go и общей базой
@@ -53,6 +53,10 @@ npm run dev
 - Сообщения сервера об ошибках показываются под формой или над списком.
 
 Для проверки сборки выполните `npm run build`.
+
+## ИИ-помощник
+
+В «Плане смены» нажмите «Спросить ИИ». Открыть помощника сразу можно по адресу `/?date=2026-12-07&report=staffing&assistant=1`. При первом вопросе Vite загружает отдельный Worker и модель. Готовые вопросы можно открыть без загрузки модели. Для проверки выполните `npm run test:assistant` в папке frontend с Node.js 24. [Архитектура и сборка модели](../docs/assistant.md).
 
 ## Отчёты компании
 

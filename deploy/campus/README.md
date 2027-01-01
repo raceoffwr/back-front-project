@@ -16,7 +16,7 @@ node cloud/runtime/server.mjs
 
 По открытой ссылке доступны демонстрационные отчёты и импорт учебных файлов в текущей вкладке. По HTTP форма входа скрыта даже при переходе на `/?account=1`. При `CRONA_LOCAL_ACCOUNTS=1` сервер допускает к API кабинета только прямые локальные соединения с локальным адресом в заголовке Host. Не ставьте перед ним прокси, который меняет Host на локальный. Для работы с кабинетом настройте перенаправление локального порта через SSH на `127.0.0.1:8000` сервера и откройте в Chrome `http://127.0.0.1:51809/?account=1`, где 51809 — выбранный локальный порт.
 
-Для автоматической проверки открытой ссылки в каталоге `frontend` задайте `CRONA_TEST_URL` и выполните `CRONA_TEST_CHANNEL=chrome CRONA_PUBLIC_TEST=1 CRONA_HTTP_DEMO=1 npm run test:e2e -- public.spec.ts pilot.spec.ts`.
+Для автоматической проверки открытой ссылки в каталоге `frontend` задайте `CRONA_TEST_URL` и выполните `CRONA_TEST_CHANNEL=chrome CRONA_PUBLIC_TEST=1 CRONA_HTTP_DEMO=1 npm run test:e2e -- public.spec.ts pilot.spec.ts assistant.spec.ts`.
 
 ### Тестовый вход для жюри на HTTP
 

@@ -36,7 +36,13 @@ func predict(history []demandSample, week float64, trend bool) float64 {
 // At each validation step, only train on days before the held-out day.
 // Require a 15% gain over the simpler baseline. Inputs run from oldest to newest.
 func forecast(samples []demandSample) models.ProductForecast {
-	out := models.ProductForecast{Model: "mean"}
+	count, method, mae := fitDemand(samples)
+	return models.ProductForecast{Portions: count, Model: method, ValidationMAE: mae}
+}
+
+func fitDemand(samples []demandSample) (int64, string, *float64) {
+	method := "mean"
+	var validation *float64
 	useTrend := false
 	if len(samples) >= 4 {
 		var baselineErr, trendErr float64
@@ -49,13 +55,12 @@ func forecast(samples []demandSample) models.ProductForecast {
 		if trendErr < 0.85*baselineErr {
 			selectedErr = trendErr
 			useTrend = true
-			out.Model = "ridge_trend"
+			method = "ridge_trend"
 		}
 		mae := selectedErr / float64(len(samples)-2)
-		out.ValidationMAE = &mae
+		validation = &mae
 	}
 	// Safety stock is handled per ingredient. Only full packs round up.
 	demand := predict(samples, 0, useTrend)
-	out.Portions = int64(math.Round(demand))
-	return out
+	return int64(math.Round(demand)), method, validation
 }

@@ -1,0 +1,78 @@
+import {test, expect} from '@playwright/test'
+
+test.skip(process.env.CRONA_PUBLIC_TEST!=='1','Public distribution only')
+const route='/?date=2026-12-07&report=staffing&assistant=1'
+
+test('Вопросы управляющего используют локальную модель и цифры плана',async({page,context})=>{
+  test.setTimeout(80000)
+  const sent:string[]=[]
+  const models:string[]=[]
+  const errors:string[]=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  context.on('request',req=>{
+    const url=new URL(req.url())
+    if(url.pathname.includes('rubert-cafe-')) models.push(url.pathname)
+    if(req.method()!=='GET'||url.origin!==new URL(process.env.CRONA_TEST_URL!).origin||
+       url.pathname.startsWith('/api/')||decodeURIComponent(req.url()).includes('ставке')) sent.push(url.pathname)
+  })
+  await page.setViewportSize({width:1366,height:840})
+  await page.goto(route)
+  const field=page.getByLabel('Вопрос о смене')
+  const ask=async(text:string)=>{
+    await field.fill(text)
+    await field.press('Enter')
+  }
+  const reply=page.locator('.assistant-reply')
+  await page.getByRole('button',{name:'Спросить ИИ'}).click()
+  await expect(field).toBeFocused()
+  await page.getByRole('button',{name:'Сколько чеков ждать?'}).click()
+  await expect(reply).toContainText('1,23')
+  await expect(reply).toContainText('Проверочных дат — 6')
+  await page.getByRole('button',{name:'Сколько это стоит?'}).click()
+  await expect(reply).toContainText('90 чел.-мин')
+  expect(models).toHaveLength(0)
+  await ask('Почему нужно 3 кассира?')
+  await expect(reply).toContainText('24, 25, 26, 27',{timeout:50000})
+  await expect(reply).toContainText('11,25')
+  expect(models).toHaveLength(1)
+  await context.setOffline(true)
+  await ask('Сколько доплатить при ставке 400 рублей в час?')
+  await expect(reply).toContainText('600 ₽')
+  await ask('Сколько обойдётся усиление при двух кассах и ставке 400 ₽/час?')
+  await expect(reply).toContainText('200 ₽')
+  await expect(reply).toContainText('не хватает рабочих мест — 1')
+  await expect(page.getByLabel('Доступно касс')).toHaveValue('')
+  await expect(page.getByLabel('Ставка, ₽/час')).toHaveValue('')
+  await expect(page.locator('.scenario')).toContainText('90 чел.-мин')
+  if(process.env.CRONA_TEST_SCREEN) await page.locator('.shift-assistant').screenshot({path:process.env.CRONA_TEST_SCREEN+'/assistant.png'})
+  await page.setViewportSize({width:375,height:812})
+  await ask('Сколько мне нужно кассиров в 12:00?')
+  await expect(reply).toContainText('12:00–12:30 — добавить 2')
+  await expect(reply).toContainText('12:30–13:00 — добавить 1')
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+  if(process.env.CRONA_TEST_SCREEN) await page.locator('.plan-focus').screenshot({path:process.env.CRONA_TEST_SCREEN+'/assistant-mobile.png'})
+  await ask('Какая погода в Москве?')
+  await expect(reply).toContainText('Уточните вопрос')
+  await ask('Сколько кассиров надо в 13:00?')
+  await expect(reply).toContainText('13:00–14:00 — добавить 1')
+  await page.getByRole('button',{name:'Показать 13:00–14:00 в плане'}).click()
+  await expect(reply).toHaveCount(0)
+  await expect(page.getByLabel('Час по Москве')).toHaveValue('13')
+  await page.getByLabel('Час по Москве').selectOption('0')
+  await page.getByRole('button',{name:'Когда усилить смену?'}).click()
+  await expect(reply).toContainText('Не хватает истории')
+  await context.setOffline(false)
+  expect(sent).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('При недоступной модели остаются расчёты и готовые вопросы',async({page})=>{
+  await page.route('**/rubert-cafe-*.bin',route=>route.abort())
+  await page.goto(route)
+  await page.getByLabel('Вопрос о смене').fill('Когда мне нужны люди?')
+  await page.getByRole('button',{name:'Спросить',exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('Не удалось запустить модель')
+  await page.getByRole('button',{name:'Почему столько кассиров?'}).click()
+  await expect(page.locator('.assistant-reply')).toContainText('11,25')
+  await expect(page.locator('.staffing-table')).toContainText('До +2 чел.')
+})
